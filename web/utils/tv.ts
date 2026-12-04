@@ -112,3 +112,146 @@ export function buildTv(m: Model, pl: PeopleLogic, lc: LcReport[]) {
   }
 }
 export type Tv = ReturnType<typeof buildTv>
+
+// ───────── Переработанный экран (ТЗ от 04.12.2026) ─────────
+
+// Пороги светофора — в конфиге, а не в вёрстке. Значения по умолчанию: подобрать вместе с командой,
+// чтобы в обычный день красными горели 2–3 блока.
+export const TV_LEVELS = {
+  backlogPct: { warn: 50, bad: 75 }, // «ещё в бэклоге» — доля от задач в спринтах, %
+  gap: { warn: TV.lagWarn, bad: TV.lag }, // отставание готовности от времени, п.п.
+  blocked: { warn: 30, bad: 60 },
+  longTest: { warn: 20, bad: 50 },
+  absent: { warn: 8, bad: 15 },
+  stuck: { warn: 1, bad: 3 },
+  forgotDays: 90, // задачи старше — в плашку «Забытые»
+  blockedOldDays: 14, // блокер старше — в «Требует вмешательства»
+  minClosedTasks: 5, // «Больше всех закрыто»: берём тех, у кого назначено не меньше
+  rowSeconds: 6.2, // скорость «титров»: секунд на строку, одна для всех карточек
+}
+export const levelOf = (v: number, t: { warn: number; bad: number }): Level => v >= t.bad ? 'bad' : v >= t.warn ? 'warn' : ''
+
+// Склонение счётных слов: 1 задача, 2 задачи, 5 задач.
+export function plural(n: number, one: string, few: string, many: string) {
+  const a = Math.abs(n) % 10, h = Math.abs(n) % 100
+  return h > 10 && h < 15 ? many : a === 1 ? one : a >= 2 && a <= 4 ? few : many
+}
+export const nTasks = (n: number) => `${n} ${plural(n, 'задача', 'задачи', 'задач')}`
+export const nDays = (n: number) => `${n} ${plural(n, 'день', 'дня', 'дней')}`
+
+export type SnapVals = Partial<Record<'tasks' | 'backlog' | 'done' | 'blocked' | 'longTest' | 'absent', number>>
+export type Tile = { v: string; label: string; dyn: string; level: Level }
+export type Item = { id: string; main: string; sub?: string; subR?: string; metric?: string; big?: boolean; level?: Level | 'ok'; bar?: number; barLevel?: Level; mark?: number }
+
+// Динамика «за сутки»: стрелка + знак, чтобы цвет не был единственным носителем смысла.
+export function dyn(now: number, prev: number | undefined): string {
+  if (prev === undefined) return ''
+  const d = now - prev
+  return d === 0 ? '→ без изменений за сутки' : `${d > 0 ? '↑ +' : '↓ −'}${Math.abs(d)} за сутки`
+}
+
+const byName = (a: string, b: string) => a.localeCompare(b, 'ru')
+export const NO_TESTER = 'без тестировщика'
+
+export function buildScreen(m: Model, tv: ReturnType<typeof buildTv>, lc: LcReport[], prev: SnapVals) {
+  const L = TV_LEVELS
+  const today = m.SNAP
+  const backlog = m.PR.reduce((a, p) => a + p.bl, 0)
+  const plan = tv.kpi.plan, gap = plan - tv.kpi.done
+  const overdue = m.PR.filter(p => p.left < 0).sort((a, b) => a.left - b.left || a.k.localeCompare(b.k))
+  const ahead = tv.absent.filter(a => !a.now).length
+  const snap: SnapVals = { tasks: tv.kpi.tasks, backlog, done: tv.kpi.done, blocked: tv.kpi.blocked, longTest: tv.kpi.longTest, absent: tv.kpi.absentNow }
+
+  const tiles: Tile[] = [
+    { v: String(tv.kpi.tasks), label: 'задач в спринтах', dyn: dyn(tv.kpi.tasks, prev.tasks), level: '' },
+    { v: String(backlog), label: 'всё ещё в бэклоге', dyn: dyn(backlog, prev.backlog) || 'в спринтах, но не начаты', level: levelOf(pct(backlog, tv.kpi.tasks), L.backlogPct) },
+    { v: tv.kpi.done + '%', label: `готово · по времени ${plan}%`, dyn: gap > 0 ? `↓ отстаём на ${gap} ${plural(gap, 'пункт', 'пункта', 'пунктов')}` : '↑ идём по графику', level: levelOf(gap, L.gap) },
+    { v: String(tv.kpi.blocked), label: 'в Blocked', dyn: dyn(tv.kpi.blocked, prev.blocked), level: levelOf(tv.kpi.blocked, L.blocked) },
+    { v: String(tv.kpi.longTest), label: `на тесте дольше ${nDays(TV.longTest)}`, dyn: dyn(tv.kpi.longTest, prev.longTest), level: levelOf(tv.kpi.longTest, L.longTest) },
+    { v: String(tv.kpi.absentNow), label: 'отсутствуют сегодня', dyn: `${ahead} впереди на ${nDays(TV.absentDays)}`, level: levelOf(tv.kpi.absentNow, L.absent) },
+    { v: String(overdue.length), label: overdue.length === 1 ? 'спринт не закрыт' : 'спринтов не закрыто',
+      dyn: overdue[0] ? `${nDays(-overdue[0].left)} · ${overdue[0].k}` : 'просрочек нет', level: levelOf(overdue.length, L.stuck) },
+  ]
+
+  // ── Требует вмешательства: то, чего больше нигде нет и что само не рассосётся
+  type Hot = Item & { cost: number }
+  const hot: Hot[] = []
+  for (const p of overdue) hot.push({ id: 'ov' + p.k, main: `${p.k}: спринт не закрыт`, sub: `${p.lead || 'владелец не указан'} · осталось ${nTasks(p.t - p.dn)}`, metric: nDays(-p.left), cost: -p.left })
+  for (const x of tv.blocked.filter(b => b.days_blocked > L.blockedOldDays)) {
+    hot.push({ id: 'bl' + x.key, main: `${x.key}: блок висит`, sub: x.assignee || 'исполнитель не назначен', metric: nDays(x.days_blocked), cost: x.days_blocked })
+  }
+  const all = dedupe(lc.flatMap(r => r.in_work ?? []))
+  const noOwner = all.filter(x => !x.assignee?.trim())
+  if (noOwner.length) hot.push({ id: 'noowner', main: 'Работа без исполнителя', sub: noOwner.slice(0, 3).map(x => x.key).join(', '), metric: nTasks(noOwner.length), cost: Math.max(...noOwner.map(workDays)) })
+  const forgot = all.filter(x => workDays(x) >= L.forgotDays).sort((a, b) => workDays(b) - workDays(a))
+  if (forgot.length) hot.push({ id: 'forgot', main: 'Забытые задачи', sub: (forgot.length > 1 ? `${forgot[0].key} и ещё ${forgot.length - 1}` : forgot[0].key) + ' · закрыть вручную', metric: nDays(workDays(forgot[0])), cost: workDays(forgot[0]) })
+  for (const p of m.PR) {
+    const ns = m.NSD[p.k]
+    if (p.left >= 0 && p.left <= 3 && (!ns || !ns.t)) hot.push({ id: 'ns' + p.k, main: `${p.k}: нет следующего спринта`, sub: p.lead || 'владелец не указан', metric: p.left === 0 ? 'заканчивается сегодня' : `осталось ${nDays(p.left)}`, cost: 1 })
+  }
+  hot.sort((a, b) => b.cost - a.cost || a.id.localeCompare(b.id))
+
+  // ── Отсутствуют: по числу задач, оставшихся без хозяина
+  const absent: Item[] = [...tv.absent].sort((a, b) => b.q - a.q || (+b.now - +a.now) || byName(a.n, b.n)).map(a => ({
+    id: a.n + a.text, main: a.n, sub: [a.pos && a.pos !== '—' ? a.pos : '', a.text].filter(Boolean).join(' · '),
+    metric: a.q ? nTasks(a.q) : '—', level: a.q >= 15 ? 'bad' : a.q >= 5 ? 'warn' : '',
+  }))
+
+  // ── Нужны задачи: по длине очереди, сначала пустые; роль обязательна
+  const need: Item[] = [...tv.need].sort((a, b) => a.q - b.q || byName(a.n, b.n)).map(x => ({
+    id: x.n, main: x.n, sub: x.pos && x.pos !== '—' ? x.pos : 'роль не указана в Jira',
+    metric: x.q === 0 ? 'нет задач' : `${x.q} в очереди`, level: x.q === 0 ? 'bad' : 'warn',
+  }))
+
+  // ── Отставание спринтов: просроченные первыми, затем по разрыву, затем по просрочке и коду проекта
+  const lagging = m.PR.filter(p => p.t > 0 && (p.left < 0 || (p.time >= TV.minTime && p.time - p.done > L.gap.warn)))
+    .map(p => ({ p, gap: p.done - p.time }))
+    .sort((a, b) => (+(b.p.left < 0) - +(a.p.left < 0)) || a.gap - b.gap || (a.p.left - b.p.left) || a.p.k.localeCompare(b.p.k))
+  const timeMode = (() => {
+    const c = new Map<number, number>()
+    lagging.forEach(x => c.set(x.p.time, (c.get(x.p.time) ?? 0) + 1))
+    return [...c.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0] ?? 0
+  })()
+  const sprints: Item[] = lagging.map(({ p, gap }) => {
+    const bad = p.left < 0 || -gap > L.gap.bad
+    const ns = m.NSD[p.k]
+    return {
+      id: p.k, main: `${p.k} · ${p.n}`, metric: `${p.done}% · ${nTasks(p.t)}`, bar: p.done, mark: p.time, level: bad ? 'bad' : 'warn', barLevel: bad ? 'bad' : 'warn',
+      // повторяющееся «прошло N%» вынесено в подзаголовок карточки; в строке — только исключения
+      sub: [p.left < 0 ? `просрочен ${nDays(-p.left)}` : p.time !== timeMode ? `прошло ${p.time}% времени` : '',
+        (!ns || !ns.t) && p.left >= 0 && p.left <= 3 ? 'нет след. спринта' : '', p.lead].filter(Boolean).join(' · '),
+    }
+  })
+
+  // ── Закрыто задач: топ-10 по числу закрытых в активных спринтах (знаменатель — назначено человеку)
+  const top: Item[] = Object.values(m.PEOPLE).filter(P => !m.INACT.includes(P.n)).map(P => ({
+    n: P.n, t: P.rows.reduce((a, r) => a + r.t, 0), dn: P.rows.reduce((a, r) => a + r.dn, 0),
+  })).filter(x => x.dn > 0).sort((a, b) => b.dn - a.dn || b.dn / b.t - a.dn / a.t || byName(a.n, b.n)).slice(0, 10)
+    .map((x, i) => ({ id: x.n, main: `${i + 1}  ${x.n}`, sub: m.roleOf(x.n) === '—' ? '' : m.roleOf(x.n), subR: `из ${x.t} · ${pct(x.dn, x.t)}%`, metric: String(x.dn), big: true, level: 'ok', bar: pct(x.dn, x.t), barLevel: '' }))
+
+  // ── Тестирование: «без тестировщика» отдельной строкой сверху
+  const absToday = (n: string) => m.AB.some(a => a.n === n && a.fr <= today && (!a.to || a.to >= today))
+  const testers: Item[] = [...tv.slowTesters].sort((a, b) => (+(b.name === NO_TESTER) - +(a.name === NO_TESTER)) || b.count - a.count || b.max - a.max || byName(a.name, b.name)).map(w => ({
+    id: w.name, main: w.name === NO_TESTER ? 'Без тестировщика' : w.name,
+    sub: [`самая старая ${nDays(w.max)}`, absToday(w.name) ? 'сегодня отсутствует' : ''].filter(Boolean).join(' · '),
+    metric: nTasks(w.count), level: w.name === NO_TESTER || absToday(w.name) ? 'bad' : daysLevel(w.max, TV.longTest, 7),
+  }))
+
+  // ── Долго в работе (старше 90 дней — отдельной плашкой)
+  const slow: Item[] = tv.slowWork.filter(x => workDays(x) < L.forgotDays).map(x => ({
+    id: x.key, main: x.key, sub: `${x.assignee || 'не назначен'} · ${x.status}`, metric: nDays(workDays(x)), level: daysLevel(workDays(x), TV.longWork, 10),
+  }))
+  const forgotText = forgot.length
+    ? `Забытые: ${nTasks(forgot.length)} старше ${nDays(L.forgotDays)} · ${forgot.slice(0, 2).map(x => `${x.key} · ${nDays(workDays(x))}`).join(', ')} · закрыть вручную` : ''
+
+  // ── Заблокированные
+  const noReason = (s: string) => s.startsWith('Нет связанных')
+  const blocked: Item[] = tv.blocked.map(x => ({
+    id: x.key, main: x.key, metric: nDays(x.days_blocked), level: daysLevel(x.days_blocked, 3, 7),
+    sub: `${x.assignee || 'не назначен'} · ${noReason(x.block_state) ? 'причина блока не указана' : x.block_state}`,
+  }))
+  const blockedNoReason = tv.blocked.filter(x => noReason(x.block_state)).length
+
+  return { snap, tiles, hot, absent, need, sprints, timeMode, top, testers, slow, forgotText, blocked, blockedNoReason, testTotal: tv.kpi.testTotal }
+}
+export type Screen = ReturnType<typeof buildScreen>

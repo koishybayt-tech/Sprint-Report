@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { TV, dedupe, daysLevel, groupLong, lowSprints, projectRisks, testLevel, workDays } from './tv'
+import { TV, buildScreen, buildTv, dedupe, daysLevel, dyn, groupLong, lowSprints, nDays, nTasks, plural, projectRisks, testLevel, workDays } from './tv'
 
 describe('dedupe', () => {
   it('одна задача у нескольких руководителей считается один раз', () => {
@@ -78,5 +78,25 @@ describe('projectRisks', () => {
   it('нет следующего спринта — риск только в последние 3 дня', () => {
     expect(projectRisks(m([P({ k: 'Z', left: 10 })]))).toEqual([])
     expect(projectRisks(m([P({ k: 'Z', left: 3 })]))[0].reasons[0].text).toBe('Нет след. спринта')
+  })
+})
+
+describe('склонения', () => {
+  it('задача / задачи / задач', () => {
+    expect([1, 2, 5, 11, 12, 21, 22, 25, 111].map(nTasks)).toEqual(
+      ['1 задача', '2 задачи', '5 задач', '11 задач', '12 задач', '21 задача', '22 задачи', '25 задач', '111 задач'])
+  })
+  it('день / дня / дней', () => {
+    expect([1, 3, 4, 14, 22, 38, 498].map(nDays)).toEqual(['1 день', '3 дня', '4 дня', '14 дней', '22 дня', '38 дней', '498 дней'])
+    expect(plural(0, 'a', 'b', 'c')).toBe('c')
+  })
+})
+
+describe('динамика за сутки', () => {
+  it('нет истории — пусто; есть — стрелка и знак', () => {
+    expect(dyn(79, undefined)).toBe('')
+    expect(dyn(79, 84)).toBe('↓ −5 за сутки')
+    expect(dyn(62, 60)).toBe('↑ +2 за сутки')
+    expect(dyn(5, 5)).toBe('→ без изменений за сутки')
   })
 })
