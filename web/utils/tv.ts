@@ -96,6 +96,9 @@ export function buildTv(m: Model, pl: PeopleLogic, lc: LcReport[]) {
   const risks = projectRisks(m)
   const kpi = {
     tasks: total, projects: m.PR.length, done: pct(done, total),
+    // план: сколько в среднем должно быть готово по времени спринтов (взвешено по числу задач)
+    plan: total ? Math.round(m.PR.reduce((a, p) => a + p.time * p.t, 0) / total) : 0,
+    testTotal: m.PR.reduce((a, p) => a + p.tst, 0),
     stuck: m.PR.filter(p => p.left < 0).length,
     absentNow: absent.filter(a => a.now).length,
     need: need.length,

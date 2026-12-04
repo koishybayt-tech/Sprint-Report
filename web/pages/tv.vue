@@ -33,26 +33,36 @@ const root = ref<HTMLElement | null>(null)
 
 // Подбор числа строк под высоту панели: прячем последнюю строку самого длинного списка, пока панель не влезет.
 // «+N ещё» — сколько строк не поместилось (с учётом тех, что не рисовались вовсе).
+// Строки, что не влезли, не пропадают: список листается страницами (см. paginate), на ТВ курсора нет.
+const page = ref(0)
+const PAGE_MS = 12000
+function paginate() {
+  root.value?.querySelectorAll<HTMLElement>('.tv-p ul[data-fit]').forEach((u) => {
+    const items = [...u.querySelectorAll<HTMLElement>('li:not(.tv-ok)')]
+    const cap = Math.max(1, Number(u.dataset.cap) || items.length)
+    const pages = Math.max(1, Math.ceil(items.length / cap))
+    const cur = page.value % pages
+    items.forEach((li, i) => { li.hidden = !(i >= cur * cap && i < (cur + 1) * cap) })
+    const more = u.nextElementSibling
+    if (more?.classList.contains('tv-more')) more.textContent = pages > 1 ? `стр. ${cur + 1} из ${pages} · всего ${items.length}` : ''
+  })
+}
 function fit() {
   root.value?.querySelectorAll<HTMLElement>('.tv-p').forEach((p) => {
     const uls = [...p.querySelectorAll<HTMLElement>('ul[data-fit]')]
     const rows = (u: HTMLElement) => [...u.querySelectorAll<HTMLElement>('li:not(.tv-ok)')]
     const shown = (u: HTMLElement) => rows(u).filter(li => !li.hidden)
     uls.forEach(u => rows(u).forEach((li) => { li.hidden = false }))
-    // «+N ещё» обновляем вместе со скрытием строк: подпись сама занимает место и влияет на подбор
-    const marks = () => uls.forEach((u) => {
-      const hidden = Math.max(0, Number(u.dataset.total || 0) - shown(u).length)
-      const more = u.nextElementSibling
-      if (more?.classList.contains('tv-more')) more.textContent = hidden > 0 ? `+${hidden} ещё` : ''
-    })
-    marks()
-    for (let guard = 300; guard > 0 && p.scrollHeight > p.clientHeight + 1; guard--) {
+    // подпись «стр. N из M» занимает место, поэтому резервируем её сразу
+    uls.forEach((u) => { const more = u.nextElementSibling; if (more?.classList.contains('tv-more')) more.textContent = 'стр. 1 из 1 · всего 0' })
+    for (let guard = 2000; guard > 0 && p.scrollHeight > p.clientHeight + 1; guard--) {
       const u = uls.filter(x => shown(x).length > 1).sort((x, y) => shown(y).length - shown(x).length)[0]
       if (!u) break
       shown(u).at(-1)!.hidden = true
-      marks()
     }
+    uls.forEach((u) => { u.dataset.cap = String(shown(u).length) })
   })
+  paginate()
 }
 let fitRaf = 0
 const scheduleFit = () => { cancelAnimationFrame(fitRaf); fitRaf = requestAnimationFrame(fit) }
@@ -64,7 +74,13 @@ function wake() { idle.value = false; clearTimeout(idleT); idleT = setTimeout(()
 function fullscreen() { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.() }
 onMounted(() => {
   load()
-  timers = [setInterval(load, REFRESH_MS), setInterval(() => { now.value = new Date() }, 15000)]
+  timers = [
+    setInterval(load, REFRESH_MS),
+    setInterval(() => { now.value = new Date() }, 15000),
+    setInterval(() => { page.value++; paginate() }, PAGE_MS),
+    // раз в 2 часа перезагружаем страницу (новая версия фронта, утечки памяти) — только если сервер отвечает
+    setInterval(() => { fetch(location.href, { cache: 'no-store' }).then((r) => { if (r.ok) location.reload() }).catch(() => {}) }, 2 * 3600 * 1000),
+  ]
   wake()
   ro = new ResizeObserver(scheduleFit)
   if (root.value) ro.observe(root.value)
@@ -86,14 +102,23 @@ const updTxt = computed(() => {
   const u = report.value?.updated_at ? new Date(report.value.updated_at) : null
   return u ? `Jira: ${p2(u.getHours())}:${p2(u.getMinutes())}` : ''
 })
-const CAP = 14 // сколько строк рисуем с запасом; по высоте экрана их подрезает fit()
+// Данные устарели: сервер не отвечал дольше 15 минут или синк Jira старше 45 минут
+const stale = computed(() => {
+  const l = loadedAt.value, u = report.value?.updated_at ? new Date(report.value.updated_at) : null
+  if (!l) return ''
+  if (now.value.getTime() - l.getTime() > 15 * 60e3) return 'ДАННЫЕ УСТАРЕЛИ: нет связи с сервером'
+  if (u && now.value.getTime() - u.getTime() > 45 * 60e3) return 'ДАННЫЕ УСТАРЕЛИ: синхронизация с Jira остановилась'
+  return ''
+})
+const CAP = 300 // рисуем все строки; по высоте экрана их разбивает на страницы fit()/paginate()
 const dnoun = (n: number) => { const a = n % 10, h = n % 100; return a === 1 && h !== 11 ? 'день' : a >= 2 && a <= 4 && (h < 12 || h > 14) ? 'дня' : 'дней' }
 const short = (s: string, n = 46) => s.length > n ? s.slice(0, n - 1) + '…' : s
 
 const kpis = computed(() => {
   const k = tv.value!.kpi
   return [
-    { v: k.tasks, l: 'задач в спринтах', c: '' }, { v: k.done + '%', l: 'готово', c: '' },
+    { v: k.tasks, l: 'задач в спринтах', c: '' },
+    { v: k.done + '%', l: `готово · по времени ${k.plan}%`, c: k.plan - k.done > TV.lag ? 'bad' : k.plan - k.done > TV.lagWarn ? 'warn' : '' },
     { v: k.stuck, l: 'спринтов не закрыто', c: k.stuck ? 'bad' : '' },
     { v: k.absentNow, l: 'отсутствуют сегодня', c: k.absentNow ? 'warn' : '' },
     { v: k.need, l: 'нужны задачи', c: k.need ? 'warn' : '' },
@@ -116,6 +141,7 @@ const kpis = computed(() => {
       </div>
     </header>
 
+    <p v-if="stale" class="tv-stale">{{ stale }}</p>
     <p v-if="!tv" class="tv-wait">{{ err || 'Загружаю данные…' }}</p>
     <template v-else>
       <div class="tv-kpi">
@@ -165,7 +191,7 @@ const kpis = computed(() => {
 
         <!-- 4. тестирование -->
         <section class="tv-p">
-          <h2>Тестирование<i>{{ tv.kpi.longTest }}</i></h2>
+          <h2>Тестирование <small>в Test, всего</small><i>{{ tv.kpi.testTotal }}</i></h2>
           <h3>Задач в Test по проектам</h3>
           <ul class="tv-bars" data-fit :data-total="tv.tests.length">
             <li v-for="t in tv.tests.slice(0, CAP)" :key="t.k">
@@ -255,6 +281,8 @@ const kpis = computed(() => {
 .tv-clock{font-size:2.4em;color:var(--fg);font-variant-numeric:tabular-nums}
 .tv-date{text-transform:capitalize}
 .tv-err{color:var(--warn)}
+.tv-stale{margin:0;padding:.6vh 1vw;background:var(--bad);color:#fff;font-weight:700;font-size:1.3em;border-radius:.5em;text-align:center}
+.tv-p .tv-pos,.tv-more{font-size:.95em}
 .tv-wait{margin:auto;font-size:1.6em;color:var(--mute)}
 .tv-kpi{display:grid;grid-template-columns:repeat(8,1fr);gap:.7vw}
 .tv-k{background:var(--card);border:1px solid var(--line);border-radius:.6em;padding:.6vh .8vw;display:flex;flex-direction:column}
