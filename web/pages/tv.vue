@@ -109,7 +109,7 @@ const gapRule = '↓ по разрыву: готово минус прошло �
 
     <p v-if="!s" class="wait">{{ err || 'Загружаю данные…' }}</p>
     <template v-else>
-      <div class="kpi">
+      <div class="tvkpi">
         <div v-for="t in s.tiles" :key="t.label" class="k" :class="t.level">
           <div class="kv">{{ t.v }}</div>
           <div class="kl">{{ t.label }}</div>
@@ -148,7 +148,7 @@ const gapRule = '↓ по разрыву: готово минус прошло �
 .tv .date{font-size:clamp(10px,.95vw,19px);color:#9AA6BD}
 .tv .clock{font-size:clamp(24px,2.5vw,50px);font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
 .tv .wait{margin:auto;font-size:clamp(16px,1.6vw,32px);color:#9AA6BD}
-.tv .kpi{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:clamp(7px,.75vw,15px)}
+.tv .tvkpi{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:clamp(7px,.75vw,15px)}
 .tv .k{background:#151B2B;border:1px solid #232B3D;border-radius:clamp(7px,.6vw,12px);padding:clamp(8px,.82vw,16px);min-width:0}
 .tv .k .kv{font-size:clamp(21px,2.3vw,46px);font-weight:800;line-height:1.05;font-variant-numeric:tabular-nums}
 .tv .k .kl{font-size:clamp(9px,.85vw,17px);color:#9AA6BD;margin-top:2px}
