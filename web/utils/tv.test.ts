@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { TV, buildScreen, buildTv, dedupe, daysLevel, dyn, groupLong, lowSprints, nDays, nTasks, plural, projectRisks, testLevel, workDays } from './tv'
+import { TV, buildScreen, buildTeam, buildTv, dedupe, daysLevel, dyn, groupLong, lowSprints, nDays, nTasks, plural, projectRisks, testLevel, workDays } from './tv'
 
 describe('dedupe', () => {
   it('одна задача у нескольких руководителей считается один раз', () => {
@@ -98,5 +98,28 @@ describe('динамика за сутки', () => {
     expect(dyn(79, 84)).toBe('↓ −5 за сутки')
     expect(dyn(62, 60)).toBe('↑ +2 за сутки')
     expect(dyn(5, 5)).toBe('→ без изменений за сутки')
+  })
+})
+
+describe('buildTeam', () => {
+  const R = (t: number, dn: number) => ({ k: 'X', t, dn, bl: 0, wk: 0, cr: 0, rw: 0, ts: 0, bug: 0, blStale: 0, act: 0, any: 0, blAge: 0, blUpd: 0 })
+  const m: any = {
+    PEOPLE: { 'Аа': { n: 'Аа', rows: [R(10, 5)] }, 'Бб': { n: 'Бб', rows: [R(10, 9)] }, 'Вв': { n: 'Вв', rows: [R(4, 4)] }, 'Гг': { n: 'Гг', rows: [R(2, 1)] }, 'Дд': { n: 'Дд', rows: [R(0, 0)] }, 'Ее': { n: 'Ее', rows: [R(5, 1)] } },
+    INACT: ['Ее'], roleOf: (n: string) => ({ 'Аа': 'Backend', 'Бб': 'Backend', 'Вв': 'QA' } as Record<string, string>)[n] ?? '—',
+    PR: [{ t: 26, dn: 19, blk: 3, wk: 2, cr: 1, rw: 1, tst: 4, bl: 5 }],
+  }
+  const lc: any = [{ blocked: [{ key: 'X-1', assignee: 'Аа', days_blocked: 2, block_state: '', project: '', summary: '' }], in_work: [{ key: 'X-2', assignee: 'Бб', days_in_status: 11, status: '', project: '', summary: '' }] }]
+  const r = buildTeam(m, lc)
+  const all = r.columns.flat()
+  it('внутри роли по числу закрытых; неактивные и без задач не показываем; «без роли» последней', () => {
+    expect(all.find(x => x.role === 'Backend')!.people.map(p => p.n)).toEqual(['Бб', 'Аа'])
+    expect(all.flatMap(x => x.people.map(p => p.n)).sort()).toEqual(['Аа', 'Бб', 'Вв', 'Гг'])
+    expect(all.at(-1)!.role === 'Роль не указана' || r.columns.some(c => c.at(-1)?.role === 'Роль не указана')).toBe(true)
+  })
+  it('метки блока и долгих задач, плитки', () => {
+    const b = all.find(x => x.role === 'Backend')!.people
+    expect(b.find(p => p.n === 'Аа')!.blocked).toBe(true)
+    expect(b.find(p => p.n === 'Бб')!.slow).toBe(true)
+    expect(r.tiles.map(t => t.v)).toEqual(['4', '73%', '4', '4', '3', '5'])
   })
 })

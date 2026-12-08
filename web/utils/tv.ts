@@ -255,3 +255,60 @@ export function buildScreen(m: Model, tv: ReturnType<typeof buildTv>, lc: LcRepo
   return { snap, tiles, hot, absent, need, sprints, timeMode, top, testers, slow, forgotText, blocked, blockedNoReason, testTotal: tv.kpi.testTotal }
 }
 export type Screen = ReturnType<typeof buildScreen>
+
+// ───────── Второй экран «Команда в спринтах» (/tv/team) ─────────
+
+export const TEAM = {
+  columns: 5, // колонок на экране
+  slowDays: 10, // жёлтая метка: у человека задача висит дольше
+  noRole: 'Роль не указана',
+  pctWarn: 60, pctBad: 35, // цвет процента человека: меньше pctBad — красный, меньше pctWarn — жёлтый
+}
+
+export type TeamPerson = { id: string; n: string; t: number; dn: number; pct: number; blocked: boolean; slow: boolean }
+export type TeamRole = { role: string; people: TeamPerson[]; t: number; dn: number; pct: number }
+
+export function buildTeam(m: Model, lc: LcReport[]) {
+  const blockedBy = new Set(dedupe(lc.flatMap(r => r.blocked ?? [])).map(x => x.assignee.trim()).filter(Boolean))
+  const slowBy = new Set(dedupe(lc.flatMap(r => r.in_work ?? [])).filter(x => workDays(x) > TEAM.slowDays).map(x => x.assignee.trim()).filter(Boolean))
+  const people = Object.values(m.PEOPLE).filter(P => P.n !== UNASSIGNED && !m.INACT.includes(P.n)).map((P) => {
+    const t = P.rows.reduce((a, r) => a + r.t, 0), dn = P.rows.reduce((a, r) => a + r.dn, 0)
+    return { P, t, dn, role: m.roleOf(P.n) === '—' ? TEAM.noRole : m.roleOf(P.n) }
+  }).filter(x => x.t > 0)
+
+  const by = new Map<string, TeamPerson[]>()
+  for (const x of people) {
+    const arr = by.get(x.role) ?? []
+    arr.push({ id: x.P.n, n: x.P.n, t: x.t, dn: x.dn, pct: pct(x.dn, x.t), blocked: blockedBy.has(x.P.n), slow: slowBy.has(x.P.n) })
+    by.set(x.role, arr)
+  }
+  // внутри роли — по числу закрытых, затем по доле и имени (порядок не прыгает на равных значениях)
+  const roles: TeamRole[] = [...by.entries()].map(([role, ps]) => {
+    ps.sort((a, b) => b.dn - a.dn || b.pct - a.pct || byName(a.n, b.n))
+    const t = ps.reduce((a, p) => a + p.t, 0), dn = ps.reduce((a, p) => a + p.dn, 0)
+    return { role, people: ps, t, dn, pct: pct(dn, t) }
+  }).sort((a, b) => (+(a.role === TEAM.noRole) - +(b.role === TEAM.noRole)) || b.people.length - a.people.length || byName(a.role, b.role))
+
+  // раскладка по колонкам: каждая следующая роль — в самую короткую колонку (строка роли = заголовок + люди)
+  const cols: TeamRole[][] = Array.from({ length: TEAM.columns }, () => [])
+  const load = Array<number>(TEAM.columns).fill(0)
+  for (const r of roles) {
+    const i = load.indexOf(Math.min(...load))
+    cols[i].push(r); load[i] += r.people.length + 2
+  }
+
+  const total = m.PR.reduce((a, p) => a + p.t, 0), done = m.PR.reduce((a, p) => a + p.dn, 0)
+  const sum = (f: (p: (typeof m.PR)[number]) => number) => m.PR.reduce((a, p) => a + f(p), 0)
+  const blk = sum(p => p.blk)
+  const tiles = [
+    { v: String(people.length), label: 'человек в спринтах', sub: `${nPeopleNoRole(roles)} без роли в Jira` },
+    { v: pct(done, total) + '%', label: 'задач закрыто', sub: `${done} из ${total}` },
+    { v: String(sum(p => p.wk + p.cr + p.rw)), label: 'в работе сейчас', sub: 'взято, но не сдано' },
+    { v: String(sum(p => p.tst)), label: 'ждут проверки', sub: 'лежат в Test' },
+    { v: String(blk), label: 'в блоке', sub: `у ${blockedBy.size} ${plural(blockedBy.size, 'человека', 'человек', 'человек')}`, level: blk >= TV_LEVELS.blocked.bad ? 'bad' : blk >= TV_LEVELS.blocked.warn ? 'warn' : '' },
+    { v: String(sum(p => p.bl)), label: 'всё ещё в бэклоге', sub: 'в спринтах, но не начаты' },
+  ]
+  return { tiles, columns: cols }
+}
+const nPeopleNoRole = (roles: TeamRole[]) => roles.find(r => r.role === TEAM.noRole)?.people.length ?? 0
+export const teamPctLevel = (p: number): 'bad' | 'warn' | '' => p < TEAM.pctBad ? 'bad' : p < TEAM.pctWarn ? 'warn' : ''
