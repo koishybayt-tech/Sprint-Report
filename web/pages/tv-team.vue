@@ -140,7 +140,8 @@ const rowsOf = (col: { people: unknown[] }[]) => col.reduce((a, r) => a + r.peop
 .tv2 .t2top{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
 .tv2 h2{margin:0;font-size:clamp(12px,1.15vw,23px);font-weight:700}
 .tv2 .t2leg{font-size:clamp(9px,.8vw,16px);color:#8B97AD}
-.tv2 .t2cols{flex:1 1 0;min-height:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0 clamp(10px,.95vw,19px);overflow:hidden}
+.tv2 .t2cols{flex:1 1 0;min-height:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));grid-template-rows:minmax(0,1fr);gap:0 clamp(10px,.95vw,19px);overflow:hidden}
+.tv2 .t2cols>*{min-height:0;height:100%}
 .tv2 .t2role{display:flex;flex-direction:column;gap:clamp(3px,.3vw,6px)}
 .tv2 .t2rh{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:0 clamp(5px,.4vw,8px) clamp(3px,.28vw,6px);border-bottom:1px solid #232B3D}
 .tv2 .t2rn{font-size:clamp(12px,1.25vw,25px);font-weight:700}

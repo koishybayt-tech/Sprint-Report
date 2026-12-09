@@ -33,7 +33,7 @@ const dur = computed(() => `${Math.max(1, props.rows) * TV_LEVELS.rowSeconds}s`)
 </template>
 
 <style scoped>
-.tcw{flex:1 1 0;min-height:0;overflow:hidden}
+.tcw{flex:1 1 0;min-height:0;height:100%;overflow:hidden}
 .tcw.on{-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 14px,#000 calc(100% - 14px),transparent 100%);mask-image:linear-gradient(to bottom,transparent 0,#000 14px,#000 calc(100% - 14px),transparent 100%)}
 .tcc.run{animation:tcreep linear infinite;will-change:transform}
 @keyframes tcreep{from{transform:translateY(0)}to{transform:translateY(-50%)}}
