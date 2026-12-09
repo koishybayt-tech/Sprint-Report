@@ -287,12 +287,12 @@ export type T2Cell = { text: string; cls: string }
 export type T2Row = { id: string; name: string; sub?: string; dot?: string; cells: T2Cell[]; mark?: boolean }
 export type T2Card = {
   id: string; title: string; color: string; count: string; total?: { done: number; all: number }
-  labels: string[]; grid: string; rows: T2Row[]; empty?: string; tint?: 'good'
+  labels: string[]; grid: string; rows: T2Row[]; empty?: string; tint?: 'good'; cap?: number
 }
 
-const GRID3 = 'minmax(0,1fr) clamp(22px,1.9vw,38px) clamp(30px,2.6vw,52px) clamp(24px,2.1vw,42px)'
-const GRID2 = 'minmax(0,1fr) clamp(42px,3.7vw,74px) clamp(52px,4.6vw,92px)'
-const GRID1 = 'minmax(0,1fr) clamp(40px,3.4vw,70px)'
+const GRID3 = 'minmax(0,1fr) clamp(26px,2.4vw,48px) clamp(34px,3.3vw,66px) clamp(30px,2.8vw,56px)'
+const GRID2 = 'minmax(0,1fr) clamp(48px,4.4vw,88px) clamp(60px,5.4vw,108px)'
+const GRID1 = 'minmax(0,1fr) clamp(44px,4vw,80px)'
 const cnt = (n: number) => `${n} чел.`
 const num = (n: number, cls: string, zero = ''): T2Cell => ({ text: n ? String(n) : zero, cls: n ? cls : (zero ? 'zero' : '') })
 
@@ -315,7 +315,7 @@ export function buildTeam(d: TeamData, absentNow: { n: string; text: string }[])
     if (!ps.length) continue
     const qa = name === 'QA'
     cards.set(name, {
-      id: name, title: name, color: T2.colors[name], count: cnt(ps.length), total: { done: sumDone(ps), all: sumAll(ps) },
+      id: name, title: name === 'Data' ? 'Data Engineer' : name, color: T2.colors[name], count: cnt(ps.length), total: { done: sumDone(ps), all: sumAll(ps) },
       labels: qa ? ['блок', 'проверил', 'задач'] : labels, grid: GRID3, rows: peopleRows(ps, qa),
     })
   }
@@ -354,13 +354,13 @@ export function buildTeam(d: TeamData, absentNow: { n: string; text: string }[])
   }
   side.push({
     id: 'absent', title: 'Сегодня нет', color: T2.colors['Сегодня нет'], count: absentNow.length ? cnt(absentNow.length) : '',
-    labels: ['причина'], grid: 'minmax(0,1fr) auto', empty: 'все на месте',
+    cap: 6, labels: ['причина'], grid: 'minmax(0,1fr) auto', empty: 'все на месте',
     rows: absentNow.map(a => ({ id: a.n + a.text, name: a.n, cells: [{ text: a.text || '—', cls: 'violet' }] })),
   })
   const late = [...d.late30].sort((a, b) => b.late - a.late || b.asked - a.asked || byName(a.name, b.name))
   if (late.length) {
     side.push({
-      id: 'late', title: 'За 30 дней', color: T2.colors['За 30 дней'], count: 'дисциплина', labels: ['опоздал', 'отпросился'], grid: GRID2,
+      id: 'late', cap: 6, title: 'За 30 дней', color: T2.colors['За 30 дней'], count: 'дисциплина', labels: ['опоздал', 'отпросился'], grid: GRID2,
       rows: late.map(l => ({ id: l.name, name: l.name, cells: [{ text: `${l.late} раз`, cls: l.late >= T2.lateBad ? 'red' : 'light' }, { text: `${l.asked} раз`, cls: 'light' }] })),
     })
   }

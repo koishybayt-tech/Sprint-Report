@@ -4,7 +4,8 @@ import type { T2Card } from '~/utils/tv'
 
 const props = defineProps<{ card: T2Card }>()
 // вес карточки в колонке = число строк + 2 (заголовок с подписями ≈ две строки), как в ТЗ
-const weight = computed(() => Math.max(props.card.rows.length, 1) + 2)
+// у длинных списков островка вес ограничен (cap): иначе «За 30 дней» съедает всё, а топ-10 остаётся с двумя строками
+const weight = computed(() => Math.min(Math.max(props.card.rows.length, 6), props.card.cap ?? 999) + 2)
 </script>
 
 <template>
@@ -47,18 +48,18 @@ const weight = computed(() => Math.max(props.card.rows.length, 1) + 2)
 .t2c-tot{margin-left:auto;font-size:clamp(11px,1.08vw,22px);font-weight:700;white-space:nowrap}
 .t2c-tot .g{color:#4ADE80}.t2c-tot .m{color:#4B5670;font-weight:400}.t2c-tot .s{color:#8B97AD;font-weight:400}
 .t2c-lb{display:grid;gap:clamp(5px,.45vw,9px);padding:0 clamp(6px,.5vw,10px) clamp(3px,.25vw,5px)}
-.t2c-lb span{font-size:clamp(8px,.72vw,14px);color:#75829B;white-space:nowrap;text-align:right}
+.t2c-lb span{font-size:clamp(9px,.8vw,16px);color:#75829B;white-space:nowrap;text-align:right}
 .t2c-empty{margin:auto;font-size:clamp(10px,.9vw,18px);color:#8B97AD}
 .t2r{display:grid;gap:clamp(4px,.38vw,8px);align-items:baseline;padding:calc(clamp(3px,.26vw,5px) + var(--rp,0px)) clamp(6px,.5vw,10px);border-radius:clamp(4px,.3vw,6px)}
 .t2r.alt{background:#161E30}
 .t2r.mark .t2r-nn{color:#4ADE80;font-weight:700}
-.t2r-n{min-width:0;font-size:clamp(11px,.97vw,20px);line-height:1.25;display:flex;flex-wrap:wrap;align-items:baseline;column-gap:.5em}
+.t2r-n{min-width:0;font-size:clamp(12px,1.12vw,23px);line-height:1.25;display:flex;flex-wrap:wrap;align-items:baseline;column-gap:.5em}
 .t2r-nn{min-width:0;overflow-wrap:anywhere}
-.t2r-n small{flex:0 0 100%;font-size:clamp(8px,.72vw,14px);color:#75829B}
+.t2r-n small{flex:0 0 100%;font-size:clamp(9px,.8vw,16px);color:#75829B}
 .t2r-dot{width:.55em;height:.55em;border-radius:50%;flex:0 0 auto;align-self:center}
-.t2r-c{font-size:clamp(11px,1.12vw,23px);font-weight:700;white-space:nowrap;text-align:right}
+.t2r-c{font-size:clamp(12px,1.3vw,27px);font-weight:700;white-space:nowrap;text-align:right}
 .t2r-c.red{color:#FF6B6B}.t2r-c.green{color:#4ADE80}.t2r-c.zero{color:#55607A}
-.t2r-c.gray{font-size:clamp(9px,.86vw,17px);font-weight:400;color:#8B97AD}
-.t2r-c.light{font-size:clamp(9px,.86vw,17px);color:#D2DAE8}
-.t2r-c.violet{font-size:clamp(9px,.86vw,17px);font-weight:600;color:#C4B5FD}
+.t2r-c.gray{font-size:clamp(10px,1.04vw,21px);font-weight:400;color:#8B97AD}
+.t2r-c.light{font-size:clamp(11px,1.04vw,21px);color:#D2DAE8}
+.t2r-c.violet{font-size:clamp(11px,1.04vw,21px);font-weight:600;color:#C4B5FD}
 </style>
