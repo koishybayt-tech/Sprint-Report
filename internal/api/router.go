@@ -87,6 +87,7 @@ func NewRouter(pool *pgxpool.Pool, log *slog.Logger, cfg config.Config) http.Han
 				r.Use(requireModule(auth.ModTV))
 				r.Get("/report", sprintReport(pool, log))
 				r.Get("/lead-control", tvLeadControl(pool, log, cfg.JiraBaseURL))
+				r.Get("/team-data", tvTeamData(pool, log))
 				r.Get("/snapshot", tvSnapshotGet(pool, log))
 				r.Put("/snapshot", tvSnapshotPut(pool, log))
 			})

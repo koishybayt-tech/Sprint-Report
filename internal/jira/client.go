@@ -16,7 +16,8 @@ import (
 
 // Поля задачи, которые забираем (как FIELDS в reference/sprints/inc.js + дата решения, эпик, автор).
 const IssueFields = "summary,status,assignee,reporter,issuetype,project,priority,created,updated,resolutiondate,timespent," +
-	"customfield_10104,customfield_11204,customfield_10902,customfield_11101,customfield_10100,issuelinks"
+	"customfield_10104,customfield_11204,customfield_10902,customfield_11101,customfield_10100,issuelinks," +
+	"customfield_11200,customfield_11201,customfield_11202" // тестировщики на стендах Production/Staging/Development (ТВ-2)
 
 type Client struct {
 	base string

@@ -256,59 +256,123 @@ export function buildScreen(m: Model, tv: ReturnType<typeof buildTv>, lc: LcRepo
 }
 export type Screen = ReturnType<typeof buildScreen>
 
-// ───────── Второй экран «Команда в спринтах» (/tv/team) ─────────
+// ───────── Второй экран «Команда в спринтах» (/tv/team, ТЗ ТВ-2 от 09.12.2026) ─────────
+// Данные команд приходят готовыми с сервера (GET /tv/team-data: группы Jira, лиды проектов, проверенные QA, дисциплина),
+// здесь только раскладка по карточкам и колонкам экрана.
 
-export const TEAM = {
-  columns: 5, // колонок на экране
-  slowDays: 10, // жёлтая метка: у человека задача висит дольше
-  noRole: 'Роль не указана',
-  pctWarn: 60, pctBad: 35, // цвет процента человека: меньше pctBad — красный, меньше pctWarn — жёлтый
+export type TeamPerson = { name: string; done: number; blocked: number; total: number; tested?: number }
+export type TeamData = {
+  total: number; unassigned: number; people: number; no_group: string[]; blocked_people: number
+  status: { done: number; work: number; test: number; blocked: number; todo: number }
+  teams: { team: string; people: TeamPerson[] }[]
+  leads: { name: string; projects: string[]; total: number; done: number; blocked: number }[]
+  late30: { name: string; late: number; asked: number }[]
+  updated_at: string | null
 }
 
-export type TeamPerson = { id: string; n: string; t: number; dn: number; pct: number; blocked: boolean; slow: boolean }
-export type TeamRole = { role: string; people: TeamPerson[]; t: number; dn: number; pct: number }
+export const T2 = {
+  lateBad: 5, // от стольких опозданий за 30 дней число красное
+  maxProjects: 3, // у руководителя — столько кодов проектов, дальше «+N»
+  topN: 10,
+  colors: {
+    Backend: '#5B8DEF', Frontend: '#A78BFA', Data: '#2DD4BF', AI: '#F472B6', DevOps: '#FB923C', QA: '#4ADE80',
+    'Design · SEO': '#FBBF24', 'Руководители': '#94A3B8', 'Топ-10': '#4ADE80', 'Сегодня нет': '#C4B5FD', 'За 30 дней': '#C4B5FD',
+  } as Record<string, string>,
+  seoDot: '#FDE68A', // у SEO в общей карточке с дизайном точка светлее
+  // колонки экрана → карточки сверху вниз (ТЗ п. 3.2)
+  layout: [['Backend', 'Frontend'], ['Data', 'AI', 'QA'], ['DevOps', 'Design · SEO', 'Руководители']],
+}
 
-export function buildTeam(m: Model, lc: LcReport[]) {
-  const blockedBy = new Set(dedupe(lc.flatMap(r => r.blocked ?? [])).map(x => x.assignee.trim()).filter(Boolean))
-  const slowBy = new Set(dedupe(lc.flatMap(r => r.in_work ?? [])).filter(x => workDays(x) > TEAM.slowDays).map(x => x.assignee.trim()).filter(Boolean))
-  const people = Object.values(m.PEOPLE).filter(P => P.n !== UNASSIGNED && !m.INACT.includes(P.n)).map((P) => {
-    const t = P.rows.reduce((a, r) => a + r.t, 0), dn = P.rows.reduce((a, r) => a + r.dn, 0)
-    return { P, t, dn, role: m.roleOf(P.n) === '—' ? TEAM.noRole : m.roleOf(P.n) }
-  }).filter(x => x.t > 0)
+export type T2Cell = { text: string; cls: string }
+export type T2Row = { id: string; name: string; sub?: string; dot?: string; cells: T2Cell[]; mark?: boolean }
+export type T2Card = {
+  id: string; title: string; color: string; count: string; total?: { done: number; all: number }
+  labels: string[]; grid: string; rows: T2Row[]; empty?: string; tint?: 'good'
+}
 
-  const by = new Map<string, TeamPerson[]>()
-  for (const x of people) {
-    const arr = by.get(x.role) ?? []
-    arr.push({ id: x.P.n, n: x.P.n, t: x.t, dn: x.dn, pct: pct(x.dn, x.t), blocked: blockedBy.has(x.P.n), slow: slowBy.has(x.P.n) })
-    by.set(x.role, arr)
+const GRID3 = 'minmax(0,1fr) clamp(22px,1.9vw,38px) clamp(30px,2.6vw,52px) clamp(24px,2.1vw,42px)'
+const GRID2 = 'minmax(0,1fr) clamp(42px,3.7vw,74px) clamp(52px,4.6vw,92px)'
+const GRID1 = 'minmax(0,1fr) clamp(40px,3.4vw,70px)'
+const cnt = (n: number) => `${n} чел.`
+const num = (n: number, cls: string, zero = ''): T2Cell => ({ text: n ? String(n) : zero, cls: n ? cls : (zero ? 'zero' : '') })
+
+function peopleRows(ps: TeamPerson[], qa: boolean, dotOf?: (i: number) => string | undefined): T2Row[] {
+  return ps.map((p, i) => ({
+    id: p.name, name: p.name, dot: dotOf?.(i),
+    cells: [num(p.blocked, 'red'), qa ? num(p.tested ?? 0, 'green', '0') : num(p.done, 'green', '0'), { text: String(p.total), cls: 'gray' }],
+  }))
+}
+
+export function buildTeam(d: TeamData, absentNow: { n: string; text: string }[]) {
+  const sumDone = (ps: TeamPerson[]) => ps.reduce((a, p) => a + p.done, 0)
+  const sumAll = (ps: TeamPerson[]) => ps.reduce((a, p) => a + p.total, 0)
+  const byTeam = (n: string) => d.teams.find(t => t.team === n)?.people ?? []
+  const labels = ['блок', 'сделал', 'задач']
+
+  const cards = new Map<string, T2Card>()
+  for (const name of ['Backend', 'Frontend', 'Data', 'AI', 'DevOps', 'QA']) {
+    const ps = byTeam(name)
+    if (!ps.length) continue
+    const qa = name === 'QA'
+    cards.set(name, {
+      id: name, title: name, color: T2.colors[name], count: cnt(ps.length), total: { done: sumDone(ps), all: sumAll(ps) },
+      labels: qa ? ['блок', 'проверил', 'задач'] : labels, grid: GRID3, rows: peopleRows(ps, qa),
+    })
   }
-  // внутри роли — по числу закрытых, затем по доле и имени (порядок не прыгает на равных значениях)
-  const roles: TeamRole[] = [...by.entries()].map(([role, ps]) => {
-    ps.sort((a, b) => b.dn - a.dn || b.pct - a.pct || byName(a.n, b.n))
-    const t = ps.reduce((a, p) => a + p.t, 0), dn = ps.reduce((a, p) => a + p.dn, 0)
-    return { role, people: ps, t, dn, pct: pct(dn, t) }
-  }).sort((a, b) => (+(a.role === TEAM.noRole) - +(b.role === TEAM.noRole)) || b.people.length - a.people.length || byName(a.role, b.role))
+  const des = byTeam('Design'), seo = byTeam('SEO')
+  if (des.length + seo.length) {
+    const all = [...des.map(p => ({ p, seo: false })), ...seo.map(p => ({ p, seo: true }))]
+      .sort((a, b) => b.p.done - a.p.done || b.p.blocked - a.p.blocked || b.p.total - a.p.total || byName(a.p.name, b.p.name))
+    const ps = all.map(x => x.p)
+    cards.set('Design · SEO', {
+      id: 'ds', title: 'Design · SEO', color: T2.colors['Design · SEO'], count: cnt(ps.length), total: { done: sumDone(ps), all: sumAll(ps) },
+      labels, grid: GRID3, rows: peopleRows(ps, false, i => all[i].seo ? T2.seoDot : T2.colors['Design · SEO']),
+    })
+  }
+  if (d.leads.length) {
+    const rows: T2Row[] = d.leads.map(l => ({
+      id: l.name, name: l.name,
+      sub: l.projects.slice(0, T2.maxProjects).join(' · ') + (l.projects.length > T2.maxProjects ? ` · +${l.projects.length - T2.maxProjects}` : ''),
+      cells: [num(l.blocked, 'red'), num(l.done, 'green', '0'), { text: String(l.total), cls: 'gray' }],
+    }))
+    cards.set('Руководители', {
+      id: 'leads', title: 'Руководители', color: T2.colors['Руководители'], count: cnt(d.leads.length),
+      total: { done: d.leads.reduce((a, l) => a + l.done, 0), all: d.leads.reduce((a, l) => a + l.total, 0) }, labels, grid: GRID3, rows,
+    })
+  }
+  const columns: T2Card[][] = T2.layout.map(col => col.map(n => cards.get(n)).filter((c): c is T2Card => !!c))
 
-  // раскладка по колонкам: каждая следующая роль — в самую короткую колонку (строка роли = заголовок + люди)
-  const cols: TeamRole[][] = Array.from({ length: TEAM.columns }, () => [])
-  const load = Array<number>(TEAM.columns).fill(0)
-  for (const r of roles) {
-    const i = load.indexOf(Math.min(...load))
-    cols[i].push(r); load[i] += r.people.length + 2
+  // островок «Отдельно» — отдельная секция справа
+  const top = d.teams.flatMap(t => t.people).filter(p => p.done > 0)
+    .sort((a, b) => b.done - a.done || b.total - a.total || byName(a.name, b.name)).slice(0, T2.topN)
+  const side: T2Card[] = []
+  if (top.length) {
+    side.push({
+      id: 'top', title: 'Топ-10', color: T2.colors['Топ-10'], count: 'кто больше закрыл', labels: ['закрыто'], grid: GRID1, tint: 'good',
+      rows: top.map((p, i) => ({ id: p.name, name: `${i + 1}  ${p.name}`, mark: i === 0, cells: [{ text: String(p.done), cls: 'green' }] })),
+    })
+  }
+  side.push({
+    id: 'absent', title: 'Сегодня нет', color: T2.colors['Сегодня нет'], count: absentNow.length ? cnt(absentNow.length) : '',
+    labels: ['причина'], grid: 'minmax(0,1fr) auto', empty: 'все на месте',
+    rows: absentNow.map(a => ({ id: a.n + a.text, name: a.n, cells: [{ text: a.text || '—', cls: 'violet' }] })),
+  })
+  const late = [...d.late30].sort((a, b) => b.late - a.late || b.asked - a.asked || byName(a.name, b.name))
+  if (late.length) {
+    side.push({
+      id: 'late', title: 'За 30 дней', color: T2.colors['За 30 дней'], count: 'дисциплина', labels: ['опоздал', 'отпросился'], grid: GRID2,
+      rows: late.map(l => ({ id: l.name, name: l.name, cells: [{ text: `${l.late} раз`, cls: l.late >= T2.lateBad ? 'red' : 'light' }, { text: `${l.asked} раз`, cls: 'light' }] })),
+    })
   }
 
-  const total = m.PR.reduce((a, p) => a + p.t, 0), done = m.PR.reduce((a, p) => a + p.dn, 0)
-  const sum = (f: (p: (typeof m.PR)[number]) => number) => m.PR.reduce((a, p) => a + f(p), 0)
-  const blk = sum(p => p.blk)
+  const s = d.status
   const tiles = [
-    { v: String(people.length), label: 'человек в спринтах', sub: `${nPeopleNoRole(roles)} без роли в Jira` },
-    { v: pct(done, total) + '%', label: 'задач закрыто', sub: `${done} из ${total}` },
-    { v: String(sum(p => p.wk + p.cr + p.rw)), label: 'в работе сейчас', sub: 'взято, но не сдано' },
-    { v: String(sum(p => p.tst)), label: 'ждут проверки', sub: 'лежат в Test' },
-    { v: String(blk), label: 'в блоке', sub: `у ${blockedBy.size} ${plural(blockedBy.size, 'человека', 'человек', 'человек')}`, level: blk >= TV_LEVELS.blocked.bad ? 'bad' : blk >= TV_LEVELS.blocked.warn ? 'warn' : '' },
-    { v: String(sum(p => p.bl)), label: 'всё ещё в бэклоге', sub: 'в спринтах, но не начаты' },
+    { v: String(d.people), label: 'человек в спринтах', sub: d.no_group.length ? `${d.no_group.length} без группы в Jira` : 'по командам из Jira', level: '' },
+    { v: String(d.total), label: 'задач в спринтах', sub: `${d.unassigned} без исполнителя`, level: '' },
+    { v: pct(s.done, d.total) + '%', label: 'доведено до конца', sub: `${s.done} из ${d.total}`, level: 'ok' },
+    { v: String(s.test), label: 'ждут проверки', sub: 'Test и Ready for deploy', level: '' },
+    { v: String(s.blocked), label: 'в блоке', sub: `у ${d.blocked_people} ${plural(d.blocked_people, 'человека', 'человек', 'человек')}`, level: 'bad' },
+    { v: String(s.todo), label: 'ещё не начаты', sub: 'лежат в «Сделать»', level: '' },
   ]
-  return { tiles, columns: cols }
+  return { tiles, columns, side }
 }
-const nPeopleNoRole = (roles: TeamRole[]) => roles.find(r => r.role === TEAM.noRole)?.people.length ?? 0
-export const teamPctLevel = (p: number): 'bad' | 'warn' | '' => p < TEAM.pctBad ? 'bad' : p < TEAM.pctWarn ? 'warn' : ''

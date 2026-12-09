@@ -24,6 +24,10 @@ const FutureSprintsJQL = "cf[10104] in futureSprints()"
 // JQL тимлидов (TL в inc.js): исполнители из группы adata-team-leads с задачами за 180 дней.
 const TeamLeadsJQL = `assignee in membersOf("adata-team-leads") AND updated >= -180d`
 
+// Группы Jira, из которых ТВ-2 берёт команду человека (порядок не важен — приоритет задаёт internal/tvteam).
+var TVGroups = []string{"adata-testers", "adata-designers", "adata-seo", "adata-ai", "adata-data-engineers",
+	"adata-frontend", "adata-backend", "adata-devops", "adata-pm"}
+
 // Доска 140 пропускается при поиске следующего спринта (как в reference/sprints/ns_fetch.js).
 const skipBoardID = 140
 
@@ -97,6 +101,28 @@ func fullSync(ctx context.Context, pool *pgxpool.Pool, c *Client, log *slog.Logg
 		}
 	}
 
+	// Состав групп для ТВ-2: исполнители открытых спринтов по каждой группе. Упало — оставляем прежний состав.
+	groups := map[string][]string{}
+	groupsOK := true
+	for _, g := range TVGroups {
+		gi, gErr := c.Search(ctx, fmt.Sprintf(`%s AND assignee in membersOf(%q)`, OpenSprintsJQL, g), "assignee")
+		if gErr != nil {
+			log.Warn("jira: группа", "group", g, "err", gErr)
+			groupsOK = false
+			break
+		}
+		seen := map[string]bool{}
+		for _, is := range gi {
+			if is.Assignee == nil {
+				continue
+			}
+			if n := strings.TrimSpace(is.Assignee.DisplayName); n != "" && !seen[n] {
+				seen[n] = true
+				groups[g] = append(groups[g], n)
+			}
+		}
+	}
+
 	inUse := map[string]bool{}
 	for _, is := range issues {
 		inUse[is.ProjectKey] = true
@@ -150,6 +176,19 @@ func fullSync(ctx context.Context, pool *pgxpool.Pool, c *Client, log *slog.Logg
 		return fmt.Errorf("справочник сотрудников: %w", err)
 	}
 	st.NewEmployees = n
+
+	if groupsOK {
+		if _, err := tx.Exec(ctx, `DELETE FROM jira_group_members`); err != nil {
+			return err
+		}
+		for g, names := range groups {
+			for _, n := range names {
+				if _, err := tx.Exec(ctx, `INSERT INTO jira_group_members (grp, name) VALUES ($1, $2)`, g, n); err != nil {
+					return err
+				}
+			}
+		}
+	}
 
 	if tlErr == nil {
 		if _, err := tx.Exec(ctx, `DELETE FROM jira_team_leads`); err != nil {

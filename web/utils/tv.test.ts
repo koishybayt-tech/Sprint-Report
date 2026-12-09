@@ -101,25 +101,59 @@ describe('динамика за сутки', () => {
   })
 })
 
-describe('buildTeam', () => {
-  const R = (t: number, dn: number) => ({ k: 'X', t, dn, bl: 0, wk: 0, cr: 0, rw: 0, ts: 0, bug: 0, blStale: 0, act: 0, any: 0, blAge: 0, blUpd: 0 })
-  const m: any = {
-    PEOPLE: { 'Аа': { n: 'Аа', rows: [R(10, 5)] }, 'Бб': { n: 'Бб', rows: [R(10, 9)] }, 'Вв': { n: 'Вв', rows: [R(4, 4)] }, 'Гг': { n: 'Гг', rows: [R(2, 1)] }, 'Дд': { n: 'Дд', rows: [R(0, 0)] }, 'Ее': { n: 'Ее', rows: [R(5, 1)] } },
-    INACT: ['Ее'], roleOf: (n: string) => ({ 'Аа': 'Backend', 'Бб': 'Backend', 'Вв': 'QA' } as Record<string, string>)[n] ?? '—',
-    PR: [{ t: 26, dn: 19, blk: 3, wk: 2, cr: 1, rw: 1, tst: 4, bl: 5 }],
+describe('buildTeam (ТВ-2)', () => {
+  const P = (name: string, done: number, blocked: number, total: number, tested?: number) => ({ name, done, blocked, total, tested })
+  const d: any = {
+    total: 100, unassigned: 6, people: 5, no_group: ['Х'], blocked_people: 2,
+    status: { done: 10, work: 20, test: 30, blocked: 4, todo: 36 },
+    teams: [
+      { team: 'QA', people: [P('Тест', 0, 0, 3, 7)] },
+      { team: 'Design', people: [P('Дизайнер', 3, 0, 5)] },
+      { team: 'SEO', people: [P('Сеошник', 1, 1, 2)] },
+      { team: 'Backend', people: [P('Бэк', 12, 2, 20), P('Бэк2', 5, 0, 9)] },
+    ],
+    leads: [{ name: 'Лид', projects: ['A', 'B', 'C', 'D', 'E'], total: 50, done: 5, blocked: 3 }],
+    late30: [{ name: 'Тест', late: 5, asked: 1 }, { name: 'Бэк', late: 2, asked: 4 }],
   }
-  const lc: any = [{ blocked: [{ key: 'X-1', assignee: 'Аа', days_blocked: 2, block_state: '', project: '', summary: '' }], in_work: [{ key: 'X-2', assignee: 'Бб', days_in_status: 11, status: '', project: '', summary: '' }] }]
-  const r = buildTeam(m, lc)
+  const r = buildTeam(d, [{ n: 'Бэк2', text: 'Отпуск' }])
   const all = r.columns.flat()
-  it('внутри роли по числу закрытых; неактивные и без задач не показываем; «без роли» последней', () => {
-    expect(all.find(x => x.role === 'Backend')!.people.map(p => p.n)).toEqual(['Бб', 'Аа'])
-    expect(all.flatMap(x => x.people.map(p => p.n)).sort()).toEqual(['Аа', 'Бб', 'Вв', 'Гг'])
-    expect(all.at(-1)!.role === 'Роль не указана' || r.columns.some(c => c.at(-1)?.role === 'Роль не указана')).toBe(true)
+  it('плитки: числа из сервера, «в блоке» с тревожным оформлением', () => {
+    expect(r.tiles.map(t => t.v)).toEqual(['5', '100', '10%', '30', '4', '36'])
+    expect(r.tiles[1].sub).toBe('6 без исполнителя')
+    expect(r.tiles[4].level).toBe('bad')
+    expect(r.tiles[0].sub).toBe('1 без группы в Jira')
   })
-  it('метки блока и долгих задач, плитки', () => {
-    const b = all.find(x => x.role === 'Backend')!.people
-    expect(b.find(p => p.n === 'Аа')!.blocked).toBe(true)
-    expect(b.find(p => p.n === 'Бб')!.slow).toBe(true)
-    expect(r.tiles.map(t => t.v)).toEqual(['4', '73%', '4', '4', '3', '5'])
+  it('карточки раскладываются по колонкам из ТЗ; пустых команд нет', () => {
+    expect(r.columns.map(c => c.map(x => x.title))).toEqual([['Backend'], ['QA'], ['Design · SEO', 'Руководители']])
+  })
+  it('Design и SEO — одна карточка, у SEO точка светлее', () => {
+    const c = all.find(x => x.title === 'Design · SEO')!
+    expect(c.count).toBe('2 чел.')
+    expect(c.rows.map(x => x.name)).toEqual(['Дизайнер', 'Сеошник'])
+    expect(c.rows[0].dot).not.toBe(c.rows[1].dot)
+  })
+  it('QA: средняя колонка — «проверил»', () => {
+    const c = all.find(x => x.title === 'QA')!
+    expect(c.labels).toEqual(['блок', 'проверил', 'задач'])
+    expect(c.rows[0].cells.map(x => x.text)).toEqual(['', '7', '3'])
+  })
+  it('нули: «сделал» приглушён, «блок» пуст', () => {
+    const b = all.find(x => x.title === 'Backend')!.rows[1]
+    expect(b.cells.map(x => x.text)).toEqual(['', '5', '9'])
+    expect(all.find(x => x.title === 'Backend')!.total).toEqual({ done: 17, all: 29 })
+  })
+  it('руководитель: до трёх проектов и «+N»', () => {
+    expect(all.find(x => x.title === 'Руководители')!.rows[0].sub).toBe('A · B · C · +2')
+  })
+  it('островок: топ по закрытым, кто отсутствует, дисциплина (от 5 опозданий красным)', () => {
+    expect(r.side.map(c => c.title)).toEqual(['Топ-10', 'Сегодня нет', 'За 30 дней'])
+    expect(r.side[0].rows.map(x => x.name)).toEqual(['1  Бэк', '2  Бэк2', '3  Дизайнер', '4  Сеошник'])
+    expect(r.side[1].rows[0].cells[0].text).toBe('Отпуск')
+    expect(r.side[2].rows.map(x => x.cells[0].cls)).toEqual(['red', 'light'])
+  })
+  it('без данных о дисциплине карточка скрыта, «Сегодня нет» остаётся с подписью «все на месте»', () => {
+    const e = buildTeam({ ...d, late30: [] }, [])
+    expect(e.side.map(c => c.title)).toEqual(['Топ-10', 'Сегодня нет'])
+    expect(e.side[1].empty).toBe('все на месте')
   })
 })
