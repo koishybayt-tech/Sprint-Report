@@ -274,27 +274,42 @@ export const T2 = {
   lateBad: 5, // от стольких опозданий за 30 дней число красное
   maxProjects: 3, // у руководителя — столько кодов проектов, дальше «+N»
   topN: 10,
+  minTeam: 5, // в командах: объём меньше — уходит в конец списка
+  minLead: 10, // у руководителей
+  minTop: 10, // в топ не попадают с меньшим объёмом
   colors: {
     Backend: '#5B8DEF', Frontend: '#A78BFA', Data: '#2DD4BF', AI: '#F472B6', DevOps: '#FB923C', QA: '#4ADE80',
-    'Design · SEO': '#FBBF24', 'Руководители': '#94A3B8', 'Топ-10': '#4ADE80', 'Сегодня нет': '#C4B5FD', 'За 30 дней': '#C4B5FD',
+    'Design · SEO': '#FBBF24', 'Руководители': '#94A3B8', 'ПМы': '#94A3B8', 'Топ-10': '#4ADE80', 'Сегодня нет': '#C4B5FD', 'За 30 дней': '#C4B5FD',
   } as Record<string, string>,
   seoDot: '#FDE68A', // у SEO в общей карточке с дизайном точка светлее
   // колонки экрана → карточки сверху вниз (ТЗ п. 3.2)
-  layout: [['Backend', 'Frontend'], ['Data', 'AI', 'QA'], ['DevOps', 'Design · SEO', 'Руководители']],
+  layout: [['Backend', 'Frontend'], ['Data', 'AI', 'QA', 'Design · SEO'], ['DevOps', 'ПМы', 'Руководители']],
 }
 
 export type T2Cell = { text: string; cls: string }
 export type T2Row = { id: string; name: string; sub?: string; dot?: string; cells: T2Cell[]; mark?: boolean }
 export type T2Card = {
   id: string; title: string; color: string; count: string; total?: { done: number; all: number }
-  labels: string[]; grid: string; rows: T2Row[]; empty?: string; tint?: 'good'; cap?: number
+  labels: string[]; grid: string; rows: T2Row[]; empty?: string; tint?: 'good' | 'bad'
 }
 
 const GRID3 = 'minmax(0,1fr) clamp(26px,2.4vw,48px) clamp(34px,3.3vw,66px) clamp(30px,2.8vw,56px)'
 const GRID2 = 'minmax(0,1fr) clamp(48px,4.4vw,88px) clamp(60px,5.4vw,108px)'
-const GRID1 = 'minmax(0,1fr) clamp(44px,4vw,80px)'
+const GRIDLATE = 'minmax(0,1fr) clamp(34px,3vw,60px) clamp(34px,3vw,60px)'
+const GRIDTOP = 'minmax(0,1fr) clamp(30px,2.8vw,56px) clamp(44px,4vw,80px)'
 const cnt = (n: number) => `${n} чел.`
 const num = (n: number, cls: string, zero = ''): T2Cell => ({ text: n ? String(n) : zero, cls: n ? cls : (zero ? 'zero' : '') })
+
+// порядок по доле сделанного (ТЗ п. 4.3): сначала объём ≥ порога, затем малообъёмные, в самом конце — у кого сделано 0 (по объёму ↓)
+type Rk = { name: string; done: number; total: number }
+export function ranked<T extends Rk>(xs: T[], minVol: number): T[] {
+  const g = (x: Rk) => x.done === 0 ? 2 : x.total < minVol ? 1 : 0
+  return [...xs].sort((a, b) => {
+    if (g(a) !== g(b)) return g(a) - g(b)
+    if (g(a) === 2) return b.total - a.total || byName(a.name, b.name)
+    return b.done * a.total - a.done * b.total || b.done - a.done || b.total - a.total || byName(a.name, b.name)
+  })
+}
 
 function peopleRows(ps: TeamPerson[], qa: boolean, dotOf?: (i: number) => string | undefined): T2Row[] {
   return ps.map((p, i) => ({
@@ -310,27 +325,28 @@ export function buildTeam(d: TeamData, absentNow: { n: string; text: string }[])
   const labels = ['блок', 'сделал', 'задач']
 
   const cards = new Map<string, T2Card>()
-  for (const name of ['Backend', 'Frontend', 'Data', 'AI', 'DevOps', 'QA']) {
-    const ps = byTeam(name)
-    if (!ps.length) continue
+  for (const name of ['Backend', 'Frontend', 'Data', 'AI', 'DevOps', 'QA', 'PM']) {
+    const raw = byTeam(name)
+    if (!raw.length) continue
     const qa = name === 'QA'
+    const ps = qa ? raw : ranked(raw, T2.minTeam) // у QA порядок «проверил» ↓ (как пришёл с сервера)
     cards.set(name, {
-      id: name, title: name === 'Data' ? 'Data Engineer' : name, color: T2.colors[name], count: cnt(ps.length), total: { done: sumDone(ps), all: sumAll(ps) },
+      id: name, title: name === 'Data' ? 'Data Engineer' : name === 'PM' ? 'ПМы' : name, color: T2.colors[name === 'PM' ? 'ПМы' : name], count: cnt(ps.length), total: { done: sumDone(ps), all: sumAll(ps) },
       labels: qa ? ['блок', 'проверил', 'задач'] : labels, grid: GRID3, rows: peopleRows(ps, qa),
     })
   }
   const des = byTeam('Design'), seo = byTeam('SEO')
   if (des.length + seo.length) {
-    const all = [...des.map(p => ({ p, seo: false })), ...seo.map(p => ({ p, seo: true }))]
-      .sort((a, b) => b.p.done - a.p.done || b.p.blocked - a.p.blocked || b.p.total - a.p.total || byName(a.p.name, b.p.name))
-    const ps = all.map(x => x.p)
+    const seoNames = new Set(seo.map(p => p.name))
+    const ps = ranked([...des, ...seo], T2.minTeam)
+    const all = ps.map(p => ({ p, seo: seoNames.has(p.name) }))
     cards.set('Design · SEO', {
       id: 'ds', title: 'Design · SEO', color: T2.colors['Design · SEO'], count: cnt(ps.length), total: { done: sumDone(ps), all: sumAll(ps) },
       labels, grid: GRID3, rows: peopleRows(ps, false, i => all[i].seo ? T2.seoDot : T2.colors['Design · SEO']),
     })
   }
   if (d.leads.length) {
-    const rows: T2Row[] = d.leads.map(l => ({
+    const rows: T2Row[] = ranked(d.leads, T2.minLead).map(l => ({
       id: l.name, name: l.name,
       sub: l.projects.slice(0, T2.maxProjects).join(' · ') + (l.projects.length > T2.maxProjects ? ` · +${l.projects.length - T2.maxProjects}` : ''),
       cells: [num(l.blocked, 'red'), num(l.done, 'green', '0'), { text: String(l.total), cls: 'gray' }],
@@ -342,26 +358,27 @@ export function buildTeam(d: TeamData, absentNow: { n: string; text: string }[])
   }
   const columns: T2Card[][] = T2.layout.map(col => col.map(n => cards.get(n)).filter((c): c is T2Card => !!c))
 
-  // островок «Отдельно» — отдельная секция справа
-  const top = d.teams.flatMap(t => t.people).filter(p => p.done > 0)
-    .sort((a, b) => b.done - a.done || b.total - a.total || byName(a.name, b.name)).slice(0, T2.topN)
+  // островок «Отдельно»: сверху «Сегодня нет» и «За 30 дней» рядом, под ними Топ-10 (ТЗ п. 3.3)
   const side: T2Card[] = []
-  if (top.length) {
-    side.push({
-      id: 'top', title: 'Топ-10', color: T2.colors['Топ-10'], count: 'кто больше закрыл', labels: ['закрыто'], grid: GRID1, tint: 'good',
-      rows: top.map((p, i) => ({ id: p.name, name: `${i + 1}  ${p.name}`, mark: i === 0, cells: [{ text: String(p.done), cls: 'green' }] })),
-    })
-  }
+  const hasAbs = absentNow.length > 0
   side.push({
-    id: 'absent', title: 'Сегодня нет', color: T2.colors['Сегодня нет'], count: absentNow.length ? cnt(absentNow.length) : '',
-    cap: 6, labels: ['причина'], grid: 'minmax(0,1fr) auto', empty: 'все на месте',
-    rows: absentNow.map(a => ({ id: a.n + a.text, name: a.n, cells: [{ text: a.text || '—', cls: 'violet' }] })),
+    id: 'absent', title: 'Сегодня нет', color: hasAbs ? '#FF6B6B' : T2.colors['Сегодня нет'], count: hasAbs ? cnt(absentNow.length) : '',
+    tint: hasAbs ? 'bad' : undefined, labels: [], grid: 'minmax(0,1fr)', empty: 'все на месте',
+    // причина — второй строкой под именем (может быть длинной: «Отпуск б/с до 31.12»)
+    rows: absentNow.map(a => ({ id: a.n + a.text, name: a.n, sub: a.text || '—', cells: [] })),
   })
   const late = [...d.late30].sort((a, b) => b.late - a.late || b.asked - a.asked || byName(a.name, b.name))
   if (late.length) {
     side.push({
-      id: 'late', cap: 6, title: 'За 30 дней', color: T2.colors['За 30 дней'], count: 'дисциплина', labels: ['опоздал', 'отпросился'], grid: GRID2,
-      rows: late.map(l => ({ id: l.name, name: l.name, cells: [{ text: `${l.late} раз`, cls: l.late >= T2.lateBad ? 'red' : 'light' }, { text: `${l.asked} раз`, cls: 'light' }] })),
+      id: 'late', title: 'За 30 дней', color: T2.colors['За 30 дней'], count: '', labels: ['опозд', 'отпр'], grid: GRIDLATE,
+      rows: late.map(l => ({ id: l.name, name: l.name, cells: [{ text: String(l.late), cls: l.late >= T2.lateBad ? 'red' : 'light' }, { text: String(l.asked), cls: 'light' }] })),
+    })
+  }
+  const top = ranked(d.teams.flatMap(t => t.people).filter(p => p.done > 0 && p.total >= T2.minTop), 0).slice(0, T2.topN)
+  if (top.length) {
+    side.push({
+      id: 'top', title: 'Топ-10', color: T2.colors['Топ-10'], count: 'доля сделанного, от 10 задач', labels: ['сделал', 'из'], grid: GRIDTOP, tint: 'good',
+      rows: top.map((p, i) => ({ id: p.name, name: `${i + 1}  ${p.name}`, cells: [{ text: String(p.done), cls: 'green' }, { text: `из ${p.total}`, cls: 'gray' }] })),
     })
   }
 

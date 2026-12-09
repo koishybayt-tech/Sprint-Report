@@ -19,16 +19,17 @@ var priority = []teamDef{
 	{"adata-frontend", "Frontend"},
 	{"adata-backend", "Backend"},
 	{"adata-devops", "DevOps"},
+	{"adata-pm", "PM"}, // ПМы — отдельная карточка; в рабочих группах человек попадает в свою команду выше
 }
 
-// PMGroup — в командах не выводится.
+// PMGroup — группа ПМов: только тех, кто больше ни в какой рабочей группе (ТЗ п. 2.3).
 const PMGroup = "adata-pm"
 
 // Статусы по именам (ТЗ п. 2.2). Сравнение без учёта регистра.
 var (
 	doneStatuses  = set("готово", "in production")
 	workStatuses  = set("в работе", "code review", "need rework")
-	testStatuses  = set("test", "ready for deploy")
+	testStatuses  = set("test", "ready for deploy", "in staging")
 	blockStatuses = set("blocked")
 )
 
@@ -170,9 +171,7 @@ func Build(issues []Issue, members map[string][]string, testers map[string]int, 
 		}
 		t := TeamOf(name, members)
 		if t == "" {
-			if !inGroup(name, members[PMGroup]) {
-				res.NoGroup = append(res.NoGroup, name)
-			}
+			res.NoGroup = append(res.NoGroup, name)
 			continue
 		}
 		p := Person{Name: name, Done: a.done, Blocked: a.blocked, Total: a.total}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { TV, buildScreen, buildTeam, buildTv, dedupe, daysLevel, dyn, groupLong, lowSprints, nDays, nTasks, plural, projectRisks, testLevel, workDays } from './tv'
+import { TV, buildScreen, buildTeam, buildTv, dedupe, daysLevel, dyn, groupLong, lowSprints, nDays, nTasks, plural, projectRisks, ranked, testLevel, workDays } from './tv'
 
 describe('dedupe', () => {
   it('одна задача у нескольких руководителей считается один раз', () => {
@@ -124,7 +124,7 @@ describe('buildTeam (ТВ-2)', () => {
     expect(r.tiles[0].sub).toBe('1 без группы в Jira')
   })
   it('карточки раскладываются по колонкам из ТЗ; пустых команд нет', () => {
-    expect(r.columns.map(c => c.map(x => x.title))).toEqual([['Backend'], ['QA'], ['Design · SEO', 'Руководители']])
+    expect(r.columns.map(c => c.map(x => x.title))).toEqual([['Backend'], ['QA', 'Design · SEO'], ['Руководители']])
   })
   it('Design и SEO — одна карточка, у SEO точка светлее', () => {
     const c = all.find(x => x.title === 'Design · SEO')!
@@ -145,15 +145,23 @@ describe('buildTeam (ТВ-2)', () => {
   it('руководитель: до трёх проектов и «+N»', () => {
     expect(all.find(x => x.title === 'Руководители')!.rows[0].sub).toBe('A · B · C · +2')
   })
-  it('островок: топ по закрытым, кто отсутствует, дисциплина (от 5 опозданий красным)', () => {
-    expect(r.side.map(c => c.title)).toEqual(['Топ-10', 'Сегодня нет', 'За 30 дней'])
-    expect(r.side[0].rows.map(x => x.name)).toEqual(['1  Бэк', '2  Бэк2', '3  Дизайнер', '4  Сеошник'])
-    expect(r.side[1].rows[0].cells[0].text).toBe('Отпуск')
-    expect(r.side[2].rows.map(x => x.cells[0].cls)).toEqual(['red', 'light'])
+  it('островок: сегодня нет (красная), дисциплина (от 5 опозданий красным), топ с объёмом от 10 задач', () => {
+    expect(r.side.map(c => c.title)).toEqual(['Сегодня нет', 'За 30 дней', 'Топ-10'])
+    expect(r.side[0].tint).toBe('bad')
+    expect(r.side[0].rows[0].sub).toBe('Отпуск')
+    expect(r.side[1].rows.map(x => x.cells[0].cls)).toEqual(['red', 'light'])
+    expect(r.side[2].rows.map(x => x.name)).toEqual(['1  Бэк'])
+    expect(r.side[2].rows[0].cells.map(x => x.text)).toEqual(['12', 'из 20'])
   })
   it('без данных о дисциплине карточка скрыта, «Сегодня нет» остаётся с подписью «все на месте»', () => {
     const e = buildTeam({ ...d, late30: [] }, [])
-    expect(e.side.map(c => c.title)).toEqual(['Топ-10', 'Сегодня нет'])
-    expect(e.side[1].empty).toBe('все на месте')
+    expect(e.side.map(c => c.title)).toEqual(['Сегодня нет', 'Топ-10'])
+    expect(e.side[0].empty).toBe('все на месте')
+    expect(e.side[0].tint).toBeUndefined()
+  })
+  it('порядок по доле: малый объём и нули — в конец (ТЗ п. 4.3)', () => {
+    const R = (name: string, done: number, total: number) => ({ name, done, total })
+    const out = ranked([R('Ноль', 0, 40), R('Мал 1/2', 1, 2), R('Всего 18/42', 18, 42), R('Ноль мал', 0, 3), R('Все 10/12', 10, 12)], 5).map(x => x.name)
+    expect(out).toEqual(['Все 10/12', 'Всего 18/42', 'Мал 1/2', 'Ноль', 'Ноль мал'])
   })
 })

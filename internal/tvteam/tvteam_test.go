@@ -14,8 +14,8 @@ func TestTeamOfPriority(t *testing.T) {
 	if got := TeamOf("Иванов", m); got != "DevOps" {
 		t.Fatalf("Иванов: ждали DevOps, получили %q", got)
 	}
-	if got := TeamOf("Петров", m); got != "" {
-		t.Fatalf("PM в командах не выводится, получили %q", got)
+	if got := TeamOf("Петров", m); got != "PM" {
+		t.Fatalf("ПМ без рабочей группы — команда PM, получили %q", got)
 	}
 }
 
@@ -23,17 +23,17 @@ func TestBuild(t *testing.T) {
 	issues := []Issue{
 		{"A", "Готово", "Иванов"}, {"A", "In Production", "Иванов"}, {"A", "Blocked", "Иванов"},
 		{"A", "Test", "Бабич"}, {"B", "Ready for deploy", "Бабич"}, {"B", "Сделать", ""},
-		{"B", "В работе", "Сидоров"}, {"B", "Требует уточнения", "Сидоров"},
+		{"B", "In Staging", "Бабич"}, {"B", "В работе", "Сидоров"}, {"B", "Требует уточнения", "Сидоров"},
 	}
 	members := map[string][]string{
 		"adata-backend": {"Иванов"}, "adata-testers": {"Бабич", "Тестер"}, "adata-devops": {"Бабич"},
 	}
 	r := Build(issues, members, map[string]int{"Бабич": 5, "Тестер": 2}, map[string]string{"A": "Лид 1", "B": "—"})
 
-	if r.Total != 8 || r.Unassigned != 1 || r.People != 3 {
+	if r.Total != 9 || r.Unassigned != 1 || r.People != 3 {
 		t.Fatalf("итоги: %+v", r)
 	}
-	if r.Status != (Status{Done: 2, Work: 1, Test: 2, Blocked: 1, Todo: 2}) {
+	if r.Status != (Status{Done: 2, Work: 1, Test: 3, Blocked: 1, Todo: 2}) {
 		t.Fatalf("статусы: %+v", r.Status)
 	}
 	if sum := r.Status.Done + r.Status.Work + r.Status.Test + r.Status.Blocked + r.Status.Todo; sum != r.Total {

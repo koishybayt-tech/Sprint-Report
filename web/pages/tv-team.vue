@@ -120,8 +120,13 @@ const freshTxt = computed(() => {
           <div class="t2top">
             <h2>Отдельно <span>· не по командам</span></h2>
           </div>
-          <div class="t2col">
-            <TvTeamCard v-for="c in t.side" :key="c.id" :card="c" />
+          <div class="t2isl">
+            <div class="t2pair" :style="{ gridTemplateColumns: `repeat(${t.side.filter(c => c.id !== 'top').length}, minmax(0,1fr))` }">
+              <TvTeamCard v-for="c in t.side.filter(c => c.id !== 'top')" :key="c.id" :card="c" />
+            </div>
+            <div class="t2half" v-for="c in t.side.filter(c => c.id === 'top')" :key="c.id">
+              <TvTeamCard :card="c" />
+            </div>
           </div>
         </section>
       </div>
@@ -149,7 +154,7 @@ const freshTxt = computed(() => {
 .tv2 .t2k.ok .t2kv{color:#4ADE80}.tv2 .t2k.bad .t2kv{color:#FF6B6B}
 .tv2 .t2kl{font-size:clamp(10px,.9vw,18px);color:#9AA6BD;margin-top:2px}
 .tv2 .t2kd{font-size:clamp(9px,.76vw,15px);color:#8B97AD}
-.tv2 .t2body{flex:1 1 0;min-height:0;display:grid;grid-template-columns:minmax(0,3fr) minmax(0,1.2fr);grid-template-rows:minmax(0,1fr);gap:clamp(9px,.85vw,17px)}
+.tv2 .t2body{flex:1 1 0;min-height:0;display:grid;grid-template-columns:minmax(0,3fr) minmax(0,1.3fr);grid-template-rows:minmax(0,1fr);gap:clamp(9px,.85vw,17px)}
 .tv2 .t2main,.tv2 .t2side{border-radius:clamp(10px,1vw,20px);padding:clamp(8px,.8vw,16px);min-height:0;display:flex;flex-direction:column;gap:clamp(6px,.55vw,11px)}
 .tv2 .t2main{background:#0E1420;border:1px solid #1A2232}
 .tv2 .t2side{background:#141225;border:1px solid #2C2746}
@@ -159,5 +164,8 @@ const freshTxt = computed(() => {
 .tv2 .t2leg{font-size:clamp(9px,.86vw,17px);color:#8B97AD}
 .tv2 .t2cols{flex:1 1 0;min-height:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:minmax(0,1fr);gap:clamp(8px,.75vw,15px);overflow:hidden}
 .tv2 .t2col{display:flex;flex-direction:column;gap:clamp(6px,.55vw,11px);min-width:0;min-height:0;height:100%}
-.tv2 .t2side .t2col{flex:1 1 0}
+/* островок делится по высоте пополам: сверху два блока дисциплины, снизу топ (ТЗ п. 3.3) */
+.tv2 .t2isl{flex:1 1 0;min-height:0;display:flex;flex-direction:column;gap:clamp(6px,.55vw,11px)}
+.tv2 .t2pair{flex:1 1 0;min-height:0;display:grid;gap:clamp(6px,.55vw,11px)}
+.tv2 .t2half{flex:1 1 0;min-height:0;display:flex;flex-direction:column}
 </style>

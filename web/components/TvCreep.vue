@@ -47,7 +47,7 @@ const dur = computed(() => `${Math.max(1, props.rows) * TV_LEVELS.rowSeconds}s`)
 <style scoped>
 .tcw{flex:1 1 0;min-height:0;overflow:hidden}
 .tcw.on{-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 12px,#000 calc(100% - 12px),transparent 100%);mask-image:linear-gradient(to bottom,transparent 0,#000 12px,#000 calc(100% - 12px),transparent 100%)}
-.tcw.on .tcl:first-child :deep(.t2r:first-child){outline:1px solid #46557A;outline-offset:-1px}
+.tcw.on .tcl:first-child :deep(.t2r:first-child){border-color:#5C74A6}
 .tcc.run{animation:tcreep linear infinite;will-change:transform}
 @keyframes tcreep{from{transform:translateY(0)}to{transform:translateY(-50%)}}
 .tcl{display:flex;flex-direction:column}
