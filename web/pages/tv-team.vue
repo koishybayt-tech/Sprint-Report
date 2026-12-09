@@ -19,7 +19,9 @@ const err = ref('')
 
 async function load() {
   try {
-    data.value = await $fetch<TeamData>(`${apiBase}/tv/team-data`)
+    const d = await $fetch<TeamData>(`${apiBase}/tv/team-data`)
+    // Go отдаёт пустые списки как null — приводим к массивам, иначе расчёт падает и экран зависает на «Загружаю…»
+    data.value = { ...d, no_group: d.no_group ?? [], teams: d.teams ?? [], leads: d.leads ?? [], late30: d.late30 ?? [] }
     loadedAt.value = new Date(); err.value = ''
   } catch (e: any) {
     err.value = e?.statusCode ? `не удалось обновить (${e.statusCode})` : 'нет связи с сервером'
@@ -47,10 +49,12 @@ onMounted(() => {
 onBeforeUnmount(() => { timers.forEach(clearInterval); clearTimeout(idleT) })
 
 const absentNow = computed(() => {
+  try {
   if (!report.value?.updated_at) return []
   const m = buildModel(report.value)
   const pl = peopleLogic(m, defaultCtl(), () => true, () => true)
   return pl.absRows(14, false).filter(a => a.now).map(a => ({ n: a.n, text: absTxt(a, m.SNAP) }))
+  } catch { return [] } // сбой расчёта отсутствий не должен гасить весь экран
 })
 const t = computed(() => data.value ? buildTeam(data.value, absentNow.value) : null)
 
