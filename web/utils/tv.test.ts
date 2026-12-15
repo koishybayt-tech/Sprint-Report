@@ -146,22 +146,23 @@ describe('buildTeam (ТВ-2)', () => {
     expect(all.find(x => x.title === 'Руководители')!.rows[0].sub).toBe('A · B · C · +2')
   })
   it('островок: сегодня нет (красная), дисциплина (от 5 опозданий красным), топ с объёмом от 10 задач', () => {
-    expect(r.side.map(c => c.title)).toEqual(['Сегодня нет', 'За 30 дней', 'Топ-10'])
+    expect(r.side.map(c => c.title)).toEqual(['Сегодня нет', 'За 30 дней', 'Топ-10 — кто больше закрыл'])
     expect(r.side[0].tint).toBe('bad')
     expect(r.side[0].rows[0].sub).toBe('Отпуск')
     expect(r.side[1].rows.map(x => x.cells[0].cls)).toEqual(['red', 'light'])
-    expect(r.side[2].rows.map(x => x.name)).toEqual(['1  Бэк'])
-    expect(r.side[2].rows[0].cells.map(x => x.text)).toEqual(['12', 'из 20'])
+    // топ по числу сделанных, без порога по объёму; в строке «из скольких · доля»
+    expect(r.side[2].rows.map(x => x.name)).toEqual(['1  Бэк', '2  Бэк2', '3  Дизайнер', '4  Сеошник'])
+    expect(r.side[2].rows[0].cells.map(x => x.text)).toEqual(['12', 'из 20 · 60 %'])
   })
   it('без данных о дисциплине карточка скрыта, «Сегодня нет» остаётся с подписью «все на месте»', () => {
     const e = buildTeam({ ...d, late30: [] }, [])
-    expect(e.side.map(c => c.title)).toEqual(['Сегодня нет', 'Топ-10'])
+    expect(e.side.map(c => c.title)).toEqual(['Сегодня нет', 'Топ-10 — кто больше закрыл'])
     expect(e.side[0].empty).toBe('все на месте')
     expect(e.side[0].tint).toBeUndefined()
   })
-  it('порядок по доле: малый объём и нули — в конец (ТЗ п. 4.3)', () => {
+  it('порядок по числу сделанных; при равенстве — доля, объём; нули — в конец (единая логика, п. 6–7)', () => {
     const R = (name: string, done: number, total: number) => ({ name, done, total })
-    const out = ranked([R('Ноль', 0, 40), R('Мал 1/2', 1, 2), R('Всего 18/42', 18, 42), R('Ноль мал', 0, 3), R('Все 10/12', 10, 12)], 5).map(x => x.name)
-    expect(out).toEqual(['Все 10/12', 'Всего 18/42', 'Мал 1/2', 'Ноль', 'Ноль мал'])
+    const out = ranked([R('Ноль', 0, 40), R('Мал 1/2', 1, 2), R('Всего 18/42', 18, 42), R('Ноль мал', 0, 3), R('Все 10/12', 10, 12), R('Равно 10/30', 10, 30)]).map(x => x.name)
+    expect(out).toEqual(['Всего 18/42', 'Все 10/12', 'Равно 10/30', 'Мал 1/2', 'Ноль', 'Ноль мал'])
   })
 })

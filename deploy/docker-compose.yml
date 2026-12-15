@@ -37,6 +37,8 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgres://reports:${POSTGRES_PASSWORD}@postgres:5432/reports?sslmode=disable
+      # ТВ-панели требуют свежести не реже раза в 5 минут (единая логика данных, п. 11); перекрывает значение из .env
+      JIRA_SYNC_EVERY: 5m
     depends_on:
       postgres: { condition: service_healthy }
 

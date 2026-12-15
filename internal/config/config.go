@@ -15,7 +15,7 @@ type Config struct {
 	HTTPAddr    string // HTTP_ADDR, по умолчанию :8080
 	JiraBaseURL string // JIRA_BASE_URL, по умолчанию https://jira.adata.kz
 	JiraPAT     string // JIRA_PAT — секрет, не логировать
-	// JIRA_SYNC_EVERY, по умолчанию 30m — инкрементальная синхронизация (только изменённые задачи)
+	// JIRA_SYNC_EVERY, по умолчанию 5m — инкрементальная синхронизация (только изменённые задачи)
 	JiraSyncEvery time.Duration
 	// JIRA_FULL_SYNC_AT, по умолчанию 08:30 (Asia/Almaty) — раз в сутки полная: проекты, тимлиды, справочник сотрудников
 	JiraFullSyncAt string
@@ -61,7 +61,7 @@ func Load() (Config, error) {
 		return c, errors.New("DATABASE_URL не задан")
 	}
 	var err error
-	if c.JiraSyncEvery, err = duration("JIRA_SYNC_EVERY", "30m"); err != nil {
+	if c.JiraSyncEvery, err = duration("JIRA_SYNC_EVERY", "5m"); err != nil {
 		return c, err
 	}
 	c.JiraFullSyncAt = getenv("JIRA_FULL_SYNC_AT", "08:30")

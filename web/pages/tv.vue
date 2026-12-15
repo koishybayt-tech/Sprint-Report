@@ -4,7 +4,7 @@
 // расчёты — utils/tv.ts, пороги светофора — TV_LEVELS там же. Данные обновляются сами (раз в 5 минут).
 import { type ApiReport, buildModel } from '~/utils/sprints'
 import { defaultCtl, peopleLogic } from '~/utils/sprintsPeople'
-import { type LcReport, type SnapVals, TV, buildScreen, buildTv, nDays } from '~/utils/tv'
+import { type LcReport, type SnapVals, type TeamData, TV, buildScreen, buildTv, nDays } from '~/utils/tv'
 
 definePageMeta({ layout: 'tv' })
 useHead({ title: 'ТВ — Отчёты Adata' })
@@ -14,17 +14,21 @@ const REFRESH_MS = 5 * 60 * 1000
 const STALE_SYNC_MIN = 20 // отметка Jira старше — «данные устарели»
 const report = ref<ApiReport | null>(null)
 const lc = ref<LcReport[]>([])
+// общий расчёт задач/статусов/команд — тот же, что на /tv/team: числа обязаны совпадать на двух экранах
+const team = ref<TeamData | null>(null)
 const prev = ref<SnapVals>({})
 const loadedAt = ref<Date | null>(null)
 const err = ref('')
 
 async function load() {
   try {
-    const [r, reps, sn] = await Promise.all([
+    const [r, reps, sn, td] = await Promise.all([
       $fetch<ApiReport>(`${apiBase}/tv/report`),
       $fetch<LcReport[]>(`${apiBase}/tv/lead-control`),
       $fetch<{ vals: SnapVals }>(`${apiBase}/tv/snapshot`).catch(() => ({ vals: {} as SnapVals })),
+      $fetch<TeamData>(`${apiBase}/tv/team-data`).catch(() => null),
     ])
+    if (td) team.value = { ...td, teams: td.teams ?? [] }
     report.value = r; lc.value = reps; prev.value = sn.vals ?? {}; loadedAt.value = new Date(); err.value = ''
   } catch (e: any) {
     // Старые данные остаются на экране, пока не получится обновить; при долгом молчании — плашка «данные устарели».
@@ -56,7 +60,7 @@ const tv = computed(() => {
   const pl = peopleLogic(m.value, defaultCtl(), () => true, () => true)
   return buildTv(m.value, pl, lc.value)
 })
-const s = computed(() => (m.value && tv.value) ? buildScreen(m.value, tv.value, lc.value, prev.value) : null)
+const s = computed(() => (m.value && tv.value) ? buildScreen(m.value, tv.value, lc.value, prev.value, team.value) : null)
 
 // Снимок показателей за сегодня (для динамики завтра): последняя запись дня остаётся.
 let lastSnap = ''
@@ -123,7 +127,7 @@ const gapRule = '↓ по разрыву: готово минус прошло �
         <TvCard title="Нужны задачи" :count="s.need.length" count-level="warn" rule="↓ по длине очереди: сначала у кого пусто" :items="s.need" empty="Задач хватает всем" />
         <TvCard title="Отставание спринтов" :count="s.sprints.length" count-level="bad" :rule="gapRule + (s.timeMode ? ` · обычно прошло ${s.timeMode}% времени` : '')" foot="засечка на полосе — сколько прошло времени" :items="s.sprints" empty="Все спринты идут по плану" />
 
-        <TvCard title="Закрыто задач" tone="good" count="топ-10" count-level="ok" rule="↓ по числу закрытых · в активных спринтах" :items="s.top" empty="Пока нет данных" />
+        <TvCard title="Топ-10 — кто больше закрыл" tone="good" count="" count-level="ok" rule="в активных спринтах · из скольких и какая доля — в строке" :items="s.top" empty="Пока нет данных" />
         <TvCard title="Тестирование" :count="tv!.kpi.longTest" count-level="warn" :rule="`↓ по задачам в очереди · ждут дольше ${nDays(TV.longTest)} · всего в Test: ${s.testTotal}`" :items="s.testers" empty="Тест идёт в срок" />
         <TvCard title="Долго в работе" :count="tv!.slowWork.length" count-level="warn" :rule="`↓ по дням с момента взятия · от ${nDays(TV.longWork)}`" :items="s.slow" :plaque="s.forgotText" empty="Долгих задач нет" />
         <TvCard title="Заблокированные задачи" :count="s.blocked.length" count-level="bad" rule="↓ по дням в блоке" :items="s.blocked"
