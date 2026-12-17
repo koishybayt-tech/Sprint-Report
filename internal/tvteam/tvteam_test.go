@@ -19,6 +19,21 @@ func TestTeamOfPriority(t *testing.T) {
 	}
 }
 
+func TestLeadOverride(t *testing.T) {
+	issues := []Issue{{"AA", "Готово", "Иванов"}, {"AA", "Blocked", "Иванов"}, {"B", "Сделать", "Иванов"}}
+	r := Build(issues, map[string][]string{"adata-backend": {"Иванов"}}, nil, map[string]string{"AA": "Есенгельды Бекнур", "B": "Лид Б"})
+	got := map[string]Lead{}
+	for _, l := range r.Leads {
+		got[l.Name] = l
+	}
+	if _, ok := got["Есенгельды Бекнур"]; ok {
+		t.Fatalf("AA должен уйти от прежнего lead: %+v", r.Leads)
+	}
+	if l := got["Тажибаев Нурлыбек"]; l.Total != 2 || l.Done != 1 || l.Blocked != 1 || len(l.Projects) != 1 || l.Projects[0] != "AA" {
+		t.Fatalf("Нурлыбек: %+v", r.Leads)
+	}
+}
+
 func TestBuild(t *testing.T) {
 	issues := []Issue{
 		{"A", "Готово", "Иванов"}, {"A", "In Production", "Иванов"}, {"A", "Blocked", "Иванов"},

@@ -25,6 +25,12 @@ var priority = []teamDef{
 // PMGroup — группа ПМов: только тех, кто больше ни в какой рабочей группе (ТЗ п. 2.3).
 const PMGroup = "adata-pm"
 
+// LeadOverride — проект → руководитель, когда в Jira lead ещё не сменён (решение Нурлыбека/Темирлана от 15.12.2026).
+// Убрать запись, когда lead проекта в Jira будет изменён на того же человека.
+var LeadOverride = map[string]string{
+	"AA": "Тажибаев Нурлыбек", // Adata Avto
+}
+
 // Статусы по именам (ТЗ п. 2.2). Сравнение без учёта регистра.
 var (
 	doneStatuses  = set("готово", "in production")
@@ -114,6 +120,16 @@ func Build(issues []Issue, members map[string][]string, testers map[string]int, 
 	leadProj := map[string]map[string]bool{}
 	var res Result
 	res.Total = len(issues)
+	if len(LeadOverride) > 0 {
+		pl := make(map[string]string, len(projectLead)+len(LeadOverride))
+		for k, v := range projectLead {
+			pl[k] = v
+		}
+		for k, v := range LeadOverride {
+			pl[k] = v
+		}
+		projectLead = pl
+	}
 
 	for _, is := range issues {
 		st := strings.ToLower(strings.TrimSpace(is.Status))
