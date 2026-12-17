@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/adata/reports/internal/metrics"
+	"github.com/adata/reports/internal/tvteam"
 )
 
 // LastSync — время окончания последней успешной синхронизации источника (nil, если её не было).
@@ -75,6 +76,10 @@ func ProjectLeads(ctx context.Context, pool *pgxpool.Pool) (map[string]string, e
 		if err := rows.Scan(&k, &l); err != nil {
 			return nil, err
 		}
+		m[k] = l
+	}
+	// проекты, отданные другому руководителю решением команды, пока в Jira lead не сменён (tvteam.LeadOverride)
+	for k, l := range tvteam.LeadOverride {
 		m[k] = l
 	}
 	return m, rows.Err()
